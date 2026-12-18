@@ -611,8 +611,9 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
   /**
    * The + above a trip's destination card `index`, or below its last card (TRA-153). It opens Add destination to add a
    * destination there: directly before that card, or last. With a mouse it shows while the pointer is over it or a card
-   * beside it, or it has keyboard focus; touchscreens always show it. Each + and its card go into the list flat, so their
-   * keys keep a card that moves, with the options button focus returns to, instead of drawing it again (TRA-55).
+   * beside it, or it has keyboard focus; touchscreens always show it. Phones, up to 540 pixels wide, show none, with a
+   * mouse or a touchscreen (TRA-189). Each + and its card go into the list flat, so their keys keep a card that moves,
+   * with the options button focus returns to, instead of drawing it again (TRA-55).
    */
   function renderStopInsertion(index: number) {
     const next = visits[index];

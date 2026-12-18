@@ -2365,9 +2365,9 @@ export function createStore(databasePath: string, ownerEmail: string) {
   }
   /** Changes a destination everywhere it is used, and with a stop, that trip's stay notes and nights too. */
   function saveDestination(input: DestinationSave, make: Make): string {
-    const before = existing<StoredDestination>("destinations", input.id);
     const stop = input.stopId === undefined ? undefined : existing<TripStop>("trip_stops", input.stopId);
     if (stop && stop.destinationId !== input.id) throw new ValidationError("This stop belongs to a different destination.");
+    const before = existing<StoredDestination>("destinations", input.id);
     const columns = destinationColumns(input, before);
     claimCity(before.ownerId, columns.cityKey, input.id);
     const nights = input.nights === undefined ? stop?.nights ?? null : input.nights;
@@ -2460,12 +2460,12 @@ export function createStore(databasePath: string, ownerEmail: string) {
         return input.tripId;
       }
       case "homeItem.save": {
-        existing<Trip>("trips", input.tripId);
         const id = input.id;
         if (changesSaved("home_items", input)) {
           homeItemForTrip(id, input.tripId);
           db.prepare("UPDATE home_items SET name = ?, priceCents = ?, notes = ? WHERE id = ? AND tripId = ?").run(input.name, priceCents(input.price), input.notes, id, input.tripId);
         } else {
+          existing<Trip>("trips", input.tripId);
           // Whether an item is done is no longer tracked (TRA-146), so a new one takes the column's default.
           db.prepare("INSERT INTO home_items(id,tripId,name,priceCents,notes,createdAt) VALUES(?,?,?,?,?,?)").run(id, input.tripId, input.name, priceCents(input.price), input.notes, make.now());
         }
@@ -2477,11 +2477,11 @@ export function createStore(databasePath: string, ownerEmail: string) {
         return;
       // A packing item's save keeps whether it is packed, and a new one starts not packed (TRA-18).
       case "packingItem.save": {
-        existing<Trip>("trips", input.tripId);
         if (changesSaved("packing_items", input)) {
           packingItemForTrip(input.id, input.tripId);
           db.prepare("UPDATE packing_items SET name = ?, category = ?, quantity = ? WHERE id = ?").run(input.name, input.category, input.quantity, input.id);
         } else {
+          existing<Trip>("trips", input.tripId);
           db.prepare("INSERT INTO packing_items(id, tripId, category, name, quantity) VALUES(?, ?, ?, ?, ?)").run(input.id, input.tripId, input.category, input.name, input.quantity);
         }
         return input.id;
@@ -2558,13 +2558,13 @@ export function createStore(databasePath: string, ownerEmail: string) {
         db.prepare("UPDATE destinations SET churchEnabled = ? WHERE id = ?").run(Number(input.enabled), input.id);
         return input.id;
       case "church.save": {
-        existing<Destination>("destinations", input.destinationId);
         const id = input.id;
         const before = changesSaved("churches", input) ? existing<StoredChurch>("churches", id) : undefined;
         if (before) {
           if (before.destinationId !== input.destinationId) throw new ValidationError("This church belongs to a different destination.");
           db.prepare("UPDATE churches SET name = ?, address = ?, denomination = ?, url = ?, massTimesJson = ? WHERE id = ? AND destinationId = ?").run(input.name, input.address, input.denomination, input.url, JSON.stringify(input.massTimes), id, input.destinationId);
         } else {
+          existing<Destination>("destinations", input.destinationId);
           db.prepare("INSERT INTO churches(id,destinationId,name,address,denomination,url,massTimesJson) VALUES(?,?,?,?,?,?,?)").run(id, input.destinationId, input.name, input.address, input.denomination, input.url, JSON.stringify(input.massTimes));
         }
         saveCoordinates("churches", id, savedCoordinateColumns(input.coordinates, before, input.address));
@@ -2636,11 +2636,12 @@ export function createStore(databasePath: string, ownerEmail: string) {
         return input.id;
       }
       case "candidate.save": {
-        existing<Destination>("destinations", input.destinationId);
         const id = input.id;
         const before = changesSaved("candidates", input) ? existing<StoredCandidate>("candidates", id) : undefined;
         if (before) {
           if (before.destinationId !== input.destinationId || before.category !== input.category) throw new ValidationError("This idea belongs to a different destination or list.");
+        } else {
+          existing<Destination>("destinations", input.destinationId);
         }
         const links = savedLinks(input, before, make.id);
         const url = links[0]?.url ?? "";
@@ -2729,8 +2730,10 @@ export function createStore(databasePath: string, ownerEmail: string) {
   }
   /**
    * The trip or destination a change applies to, found from the most specific saved item it names, so a browser can't
-   * claim an item belongs to one it can open. `mutate` still checks that the item matches the rest. A new item's save
-   * applies to the trip or destination it names until the item is saved, and then, sent again, to the one it was saved in.
+   * claim an item belongs to one it can open. `mutate` still checks that the item matches the rest, comparing a trip or
+   * destination the change names with the saved item's before checking that it exists, so one the account can't open is
+   * refused as a missing one is (TRA-190). A new item's save applies to the trip or destination it names until the item
+   * is saved, and then, sent again, to the one it was saved in.
    */
   function mutationScope(input: Mutation): { trip: string | undefined } | { destination: string | undefined } {
     switch (input.type) {

@@ -12,10 +12,11 @@ import { formatSavedDestinationLabel } from "@/lib/destination-label";
 /** Keeps keyboard focus near a control a save removes, from `useFocusFallback`. */
 export type KeepFocus = ReturnType<typeof useFocusFallback>;
 
-export function CurrencyTotals({ totals, empty = "Not estimated" }: { totals: Record<string, number>; empty?: ReactNode }) {
+/** Each currency's total, a total too large to stay exact as Not estimated (TRA-194), or `empty` without any. */
+export function CurrencyTotals({ totals, empty = "Not estimated" }: { totals: Record<string, number | null>; empty?: ReactNode }) {
   const entries = Object.entries(totals).sort(([a], [b]) => a.localeCompare(b));
   return entries.length ? <span className="currency-totals">{entries.map(([currency, minor]) =>
-    <span key={currency}>{formatCurrency(minor, currency)}</span>)}</span> : <>{empty}</>;
+    <span key={currency}>{minor === null ? "Not estimated" : formatCurrency(minor, currency)}</span>)}</span> : <>{empty}</>;
 }
 
 function dayLabel(days: number | null) {

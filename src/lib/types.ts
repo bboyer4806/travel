@@ -273,7 +273,9 @@ export interface AiProposal { id: string; platform: AiPlatform; summary: string;
 /** A photo a ChatGPT or Claude proposal adds, before Travel downloads it (TRA-122): its change's place in the proposal, from 1, its new ID, and its address. */
 export interface AiPhotoToAdd { change: number; id: string; url: string; }
 /**
- * `transitMiscCents` totals the connections' miscellaneous spending, and is null when none has an amount (TRA-26).
- * `entryVisaFeesCents` is the trip's entry and visa fees, and is null while not set (TRA-159).
+ * Every sum, of a category or of every category, is null when it is too large to stay exact, past
+ * `Number.MAX_SAFE_INTEGER` cents: it is not estimated (TRA-194). `transitMiscCents` totals the connections'
+ * miscellaneous spending, and is also null when none has an amount (TRA-26). `entryVisaFeesCents` is the trip's entry and
+ * visa fees, and is null while not set (TRA-159).
  */
-export interface Budget { shoppingByCurrency: Record<string, number>; travelMissingCount: number; foodByCurrency: Record<string, number>; foodMissingCount: number; activitiesByCurrency: Record<string, number>; activitiesMissingCount: number; hotelsByCurrency: Record<string, number>; hotelMissingCount: number; totalsByCurrency: Record<string, number>; miscellaneousByCurrency: Record<string, number>; miscMissingCount: number; homeCents: number; travelCents: number; transitMiscCents: number | null; entryVisaFeesCents: number | null; knownCount: number; missingCount: number; complete: boolean; }
+export interface Budget { shoppingByCurrency: Record<string, number | null>; travelMissingCount: number; foodByCurrency: Record<string, number | null>; foodMissingCount: number; activitiesByCurrency: Record<string, number | null>; activitiesMissingCount: number; hotelsByCurrency: Record<string, number | null>; hotelMissingCount: number; totalsByCurrency: Record<string, number | null>; miscellaneousByCurrency: Record<string, number | null>; miscMissingCount: number; homeCents: number | null; travelCents: number | null; transitMiscCents: number | null; entryVisaFeesCents: number | null; knownCount: number; missingCount: number; complete: boolean; }

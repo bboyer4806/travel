@@ -10,7 +10,7 @@ import { createStore, ValidationError } from "../src/lib/store.ts";
 import * as tripDates from "../src/lib/trip-dates.ts";
 import * as tripSort from "../src/lib/trip-sort.ts";
 import { addCity, addDestination, candidateInput, destination, destinationEdit, setup, stop, tripInput } from "./budget-fixtures.mjs";
-import { cssRules } from "./css-rules.mjs";
+import { cssRules, MOUSE, TOUCH, styles } from "./css-rules.mjs";
 
 // TRA-153: a + above each destination card on a trip's page, and below the last one, adds a destination there with Add
 // destination. The store puts the new stop directly before the stop the + names, or last, and changes nothing else.
@@ -293,14 +293,42 @@ test("Cancel closes Add destination from a + without saving, and the heading's A
   assert.deepEqual(page.cards(), ["Rome", "Florence", "Venice", "Milan"]);
 });
 
-test("with a mouse, a + shows while the pointer is over it or a card beside it, or it has keyboard focus; touchscreens always show it as a 44 × 44 target (TRA-153)", () => {
-  const file = "../src/app/globals.css";
-  const css = readFileSync(new URL(file, import.meta.url), "utf8");
-  assert.match(css, /@media\(hover:hover\) \{\s*\.stop-insertion \.button \{\s*opacity:0\s*\}/, "hidden only where the pointer can hover");
-  const rules = cssRules(file).filter(([selector]) => selector.includes("stop-insertion"));
-  const shown = rules.find(([, declarations]) => declarations.opacity === "1");
-  assert.deepEqual(shown[0].split(",").map((selector) => selector.trim()).sort(), [
+// How the + show, from the styles each screen width gives them with a mouse and a touchscreen. Phones, up to 540 pixels
+// wide, show none (TRA-189); wider screens, phones turned sideways and tablets included, show them as TRA-153 does.
+const GLOBALS = "../src/app/globals.css";
+const PHONES = [320, 360, 375, 390, 414, 430, 448, 540];
+const WIDER = [541, 600, 744, 780, 834, 844, 1024, 1080, 1280, 1440];
+const INPUTS = [["a mouse", MOUSE], ["a touchscreen", TOUCH]];
+
+test("on phones, up to 540 pixels wide, no + shows, with a mouse or a touchscreen, and the cards are 17 pixels apart, as before TRA-153 (TRA-189)", () => {
+  for (const width of PHONES) for (const [name, input] of INPUTS) {
+    // A row that isn't displayed takes no room, and its button can't be focused, so Tab never reaches it. The list's gap
+    // goes only between what is displayed, so the cards are 17 pixels apart, with nothing above the first or below the last.
+    assert.equal(styles(GLOBALS, [".stop-insertion"], width, input).display, "none", `${width}px with ${name}`);
+    assert.equal(styles(GLOBALS, [".destination-list"], width, input).gap, "17px", `${width}px with ${name}`);
+  }
+});
+
+test("wider than 540 pixels, with a mouse, a + shows while the pointer is over it or a card beside it, or it has keyboard focus; touchscreens always show it as a 44 × 44 target (TRA-153, TRA-189)", () => {
+  const [shownBy] = cssRules(GLOBALS).find(([selector, declarations]) => selector.includes("stop-insertion") && declarations.opacity === "1");
+  const shown = shownBy.split(",").map((selector) => selector.trim()).sort();
+  assert.deepEqual(shown, [
     ".destination-card:hover+.stop-insertion .button", ".stop-insertion .button:focus-visible", ".stop-insertion:has(+.destination-card:hover) .button", ".stop-insertion:hover .button",
   ]);
-  assert.match(css, /@media\(pointer:coarse\) \{\s*\.stop-insertion \{\s*height:44px\s*\}\s*\.stop-insertion \.button \{\s*flex-basis:44px;\s*height:44px\s*\}/);
+  for (const width of WIDER) {
+    // Each + row is the space above its card, so the list has no gap of its own.
+    for (const [name, input] of INPUTS) {
+      assert.equal(styles(GLOBALS, [".stop-insertion"], width, input).display, "flex", `${width}px with ${name}`);
+      assert.equal(styles(GLOBALS, [".destination-list"], width, input).gap, undefined, `${width}px with ${name}`);
+    }
+    // With a mouse, a 32-pixel + in a 17-pixel row, hidden until the pointer or the keyboard reaches it or a card beside it.
+    assert.equal(styles(GLOBALS, [".stop-insertion"], width, MOUSE).height, "17px", `${width}px with a mouse`);
+    const button = styles(GLOBALS, [".stop-insertion .button"], width, MOUSE);
+    assert.deepEqual([button.flex, button.height, button.opacity], ["0 0 32px", "32px", "0"], `${width}px with a mouse`);
+    for (const selector of shown) assert.equal(styles(GLOBALS, [".stop-insertion .button", selector], width, MOUSE).opacity, "1", `${width}px with a mouse: ${selector}`);
+    // Touchscreens can't hover, so each + always shows, as a 44 × 44 target in a row as tall.
+    assert.equal(styles(GLOBALS, [".stop-insertion"], width, TOUCH).height, "44px", `${width}px with a touchscreen`);
+    const target = styles(GLOBALS, [".stop-insertion .button"], width, TOUCH);
+    assert.deepEqual([target["flex-basis"], target.height, target.opacity], ["44px", "44px", undefined], `${width}px with a touchscreen`);
+  }
 });

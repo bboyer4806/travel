@@ -30,7 +30,7 @@ import { coordinatesFromForm } from "@/lib/coordinates";
 import TripRouteFields from "@/components/trip-route-fields";
 import { ConnectionItinerary, ConnectionItineraryEditor, groupAlongTheWay, type ItineraryGroup } from "@/components/connection-itinerary";
 import { FlightDetails, FlightMiles, FlightMilesField, TransportationFields } from "@/components/connection-flight";
-import { isFlight } from "@/lib/transportation-methods";
+import { flightMiles, isFlight } from "@/lib/transportation-methods";
 import { LayoverPlanEditor } from "@/components/layover-plan";
 import { layoverPlanDraft, layoverPlanFromDraft, type LayoverPlanDraft } from "@/lib/layover-plan";
 import { ResearchLinks, ResearchLinksEditor } from "@/components/research-links";
@@ -60,7 +60,7 @@ import DestinationMap from "@/components/destination-map";
 import DestinationsMap from "@/components/destinations-map";
 import { destinationPlaces, type SavedPlace } from "@/lib/destination-map";
 import { PAGE } from "@/lib/photo-sizes";
-import { calculateBudget, calculateDestinationBudget, tripVisits, unsetStayAmount, unsetTripAmount, type EstimateCategory, type UnsetAmount } from "@/lib/budget";
+import { calculateBudget, calculateDestinationBudget, travelPrice, tripVisits, unsetStayAmount, unsetTripAmount, type EstimateCategory, type UnsetAmount } from "@/lib/budget";
 import { formatCurrency, MAX_AMOUNT_DOLLARS, minorAmountValue } from "@/lib/money";
 import { ShoppingBudgetEditor, FoodBudgetEditor, FoodSummary, ActivitiesBudgetEditor, ActivitiesSummary, AccommodationBudgetEditor, AccommodationSummary, CurrencyTotals, DestinationBudget, DestinationBudgetEditor, MiscellaneousBudgetEditor, StayNightsEditor, type KeepFocus } from "@/components/destination-budget";
 import { RESTAURANT_TYPES } from "@/lib/types";
@@ -238,6 +238,9 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
   // How the trip list is sorted (TRA-177): Custom order, the account's own order, each time the page opens, until
   // another sort is chosen. No sort saves anything.
   const [tripSort, setTripSort] = useState<TripSort>("custom");
+  // Whether a trip's estimate counts each flight with miles as paid with them (TRA-187): off each time the page opens,
+  // until Use miles is turned on. Nothing saves it, and no other estimate follows it.
+  const [useMiles, setUseMiles] = useState(false);
   const tripDragHelp = useId();
   // A stop to scroll to once the page shows it, after adding its city. This scrolls instead of navigating to its
   // #destination- link: after a Server Action, Next.js 16.4 adds that hash to any the URL already has.
@@ -263,7 +266,7 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
   // The destination this page is about: a trip stop's, or one opened from Destinations.
   const destination = data.destinations.find((item) => item.id === (tripId ? stop?.destinationId : destinationId));
   const tripLegs = data.legs.filter((leg) => leg.tripId === tripId);
-  const budget = trip && !stopId ? calculateBudget(data, trip.id) : null;
+  const budget = trip && !stopId ? calculateBudget(data, trip.id, useMiles) : null;
   const homeBudgets = initialBudgets ?? {};
   /** A destination this page has, or an empty city for one it doesn't. */
   const placeOf = (destinationIdValue: string): Pick<Destination, "city" | "cityFromSuggestion"> => data.destinations.find((item) => item.id === destinationIdValue) ?? { city: "", cityFromSuggestion: false };
@@ -391,7 +394,7 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
   const estimateHeading = useRef<HTMLHeadingElement>(null);
   const keepEstimateFocus = useFocusFallback(estimateHeading);
   /** A trip estimate category's Not set or Not estimated amount, or its count of them: a link to its first unset amount in route order (TRA-165). */
-  const estimateUnset = (category: EstimateCategory, text: string) => unsetControl(trip ? unsetTripAmount(data, trip.id, category) : null, text, keepEstimateFocus);
+  const estimateUnset = (category: EstimateCategory, text: string) => unsetControl(trip ? unsetTripAmount(data, trip.id, category, useMiles) : null, text, keepEstimateFocus);
   /** How many amounts a trip estimate category is missing, below its name. */
   const missingCount = (category: EstimateCategory, count: number) => count > 0 && <small>{estimateUnset(category, count + " not estimated")}</small>;
   /** The saved idea whose Delete confirmation shows above its editor (TRA-128). */
@@ -608,8 +611,9 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
   /**
    * The + above a trip's destination card `index`, or below its last card (TRA-153). It opens Add destination to add a
    * destination there: directly before that card, or last. With a mouse it shows while the pointer is over it or a card
-   * beside it, or it has keyboard focus; touchscreens always show it. Each + and its card go into the list flat, so their
-   * keys keep a card that moves, with the options button focus returns to, instead of drawing it again (TRA-55).
+   * beside it, or it has keyboard focus; touchscreens always show it. Phones, up to 540 pixels wide, show none, with a
+   * mouse or a touchscreen (TRA-189). Each + and its card go into the list flat, so their keys keep a card that moves,
+   * with the options button focus returns to, instead of drawing it again (TRA-55).
    */
   function renderStopInsertion(index: number) {
     const next = visits[index];
@@ -826,7 +830,8 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
             {visits.length > 1 && <p className="helper">Use the arrows to change your route. Affected travel connections will need new details.</p>}
             {visits.length > 0 && <p className="helper">A destination’s ideas, research, photos, selections, and budget amounts are shared with every trip that visits it, and with Destinations. Each trip keeps its own nights, dates, stay notes, and travel connections.</p>}
           </section>
-          <section className="travel-section"><div className="section-heading"><div><p className="eyebrow">GETTING THERE & BACK</p><h2>Between the places</h2></div><Plane size={25} strokeWidth={1.3} /></div>
+          {/* Use miles shows while a flight has miles, and changes only this page's estimate, saving nothing (TRA-187). */}
+          <section className="travel-section"><div className="section-heading"><div><p className="eyebrow">GETTING THERE & BACK</p><h2>Between the places</h2></div>{tripLegs.some((leg) => flightMiles(leg) !== null) && <button type="button" role="switch" aria-checked={useMiles} className="miles-switch" onClick={() => setUseMiles((on) => !on)}>Use miles<span className="miles-switch-track" aria-hidden="true" /></button>}<Plane size={25} strokeWidth={1.3} /></div>
             {visits.length === 0 ? <p className="section-description">Your travel connections will appear once you add a destination.</p> : <div className="travel-list">{tripLegs.map((leg) => <article className="travel-card" key={leg.id} id={connectionTarget(leg.id)} tabIndex={-1}><TransportationIcons method={leg.method} /><div className="travel-content"><h3>{legName(leg.fromId, "from")} <ArrowRight size={15} aria-hidden="true" /><span className="sr-only">to</span> {legName(leg.toId, "to")}</h3><p>{leg.method || "Travel details to be decided"}{leg.departure && " · " + leg.departure}{leg.arrival && " → " + leg.arrival}{leg.travelNights > 0 && " · " + count(leg.travelNights, "night", "nights") + " spent traveling"}</p><FlightDetails leg={leg} />{isFlight(leg.method) && renderItinerary(leg, "layovers")}{leg.notes && <p className="preserve-lines">{leg.notes}</p>}<ResearchLinks links={leg.links ?? []} />{renderItinerary(leg, groupAlongTheWay(isFlight(leg.method)))}<span className={leg.priceCents === null ? "price unknown" : "price"}>{displayPrice(leg.priceCents)}{leg.priceCents === null && " · Needs estimate"}</span><FlightMiles leg={leg} />{leg.miscCents !== null && <span className="price">Miscellaneous spending: {formatCurrency(leg.miscCents, "USD")}</span>}</div><div className="travel-tools"><button className="text-button" aria-label={"Edit travel from " + legName(leg.fromId, "from") + " to " + legName(leg.toId, "to")} onClick={() => open({ kind: "leg", item: leg })}><Pencil size={14} />Edit</button>{(leg.method || leg.airline || leg.flightNumber || leg.priceCents !== null || leg.milesRequired !== null || leg.miscCents !== null || leg.notes || leg.url || leg.departure || leg.arrival || leg.travelNights > 0 || (leg.itinerary?.length ?? 0) > 0 || (leg.links?.length ?? 0) > 0) && <button className="text-button muted" onClick={() => confirmDelete({ type: "leg.clear", id: leg.id }, "Clear this travel plan?", "The connection will remain in your route, with its price, miles required, miscellaneous spending, travel details, nights spent traveling, links, itinerary, and layover plans cleared.")}>Clear</button>}</div></article>)}</div>}
           </section>
           {/* The trip day by day (TRA-185), from its destinations' nights and its connections' nights spent traveling. */}
@@ -845,7 +850,7 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
             onDelete={(item) => confirmDelete({ type: "packingItem.delete", id: item.id, tripId: trip.id }, "Delete “" + item.name + "”?", "This removes it from the packing list for everyone on this trip.")}
             onPack={(item, control) => { focusAfterSave(() => control); void perform({ type: "packingItem.pack", id: item.id, tripId: trip.id, packed: !item.packed }, "“" + item.name + "” marked " + (item.packed ? "not packed." : "packed.")); }} />
         </div>
-        {budget && <aside className="budget-panel"><span className="budget-symbol"><Wallet size={23} strokeWidth={1.4} /></span><h2 ref={estimateHeading} tabIndex={-1}>The trip estimate</h2><div className="budget-total"><BudgetValue budget={budget} /></div><p className="budget-caption">Total for {trip.travelers === 1 ? "1 traveler" : "all " + trip.travelers + " travelers"}</p><dl className="budget-breakdown"><div><dt>Travel{missingCount("travel", budget.travelMissingCount)}</dt><dd>{tripLegs.some((leg) => leg.priceCents !== null) ? formatCurrency(budget.travelCents, "USD") : estimateUnset("travel", "Not estimated")}</dd></div><div><dt>Transit miscellaneous</dt><dd>{budget.transitMiscCents === null ? estimateUnset("transitMiscellaneous", "Not set") : formatCurrency(budget.transitMiscCents, "USD")}</dd></div><div><dt>Entry / visa fees</dt><dd>{budget.entryVisaFeesCents === null ? estimateUnset("entryVisaFees", "Not set") : formatCurrency(budget.entryVisaFeesCents, "USD")}</dd></div><div><dt>Hotels{missingCount("hotels", budget.hotelMissingCount)}</dt><dd><CurrencyTotals totals={budget.hotelsByCurrency} empty={estimateUnset("hotels", "Not estimated")} /></dd></div><div><dt>Activities{missingCount("activities", budget.activitiesMissingCount)}</dt><dd><CurrencyTotals totals={budget.activitiesByCurrency} empty={budget.activitiesMissingCount ? estimateUnset("activities", "Not estimated") : "$0"} /></dd></div><div><dt>Food{missingCount("food", budget.foodMissingCount)}</dt><dd><CurrencyTotals totals={budget.foodByCurrency} empty={budget.foodMissingCount ? estimateUnset("food", "Not estimated") : "$0"} /></dd></div><div><dt>Shopping</dt><dd><CurrencyTotals totals={budget.shoppingByCurrency} empty={estimateUnset("shopping", "Not set")} /></dd></div><div><dt>At home</dt><dd>{formatCurrency(budget.homeCents, "USD")}</dd></div><div><dt>Miscellaneous{missingCount("miscellaneous", budget.miscMissingCount)}</dt><dd><CurrencyTotals totals={budget.miscellaneousByCurrency} empty={estimateUnset("miscellaneous", "Not estimated")} /></dd></div></dl><div className="budget-note">{budget.complete ? <CheckCircle2 size={17} /> : <MoreHorizontal size={20} />}<p>{budget.complete ? "All required estimates are added." : budget.missingCount + " " + (budget.missingCount === 1 ? "detail still needs" : "details still need") + " an estimate or a choice."}</p></div></aside>}
+        {budget && <aside className="budget-panel"><span className="budget-symbol"><Wallet size={23} strokeWidth={1.4} /></span><h2 ref={estimateHeading} tabIndex={-1}>The trip estimate</h2><div className="budget-total"><BudgetValue budget={budget} /></div><p className="budget-caption">Total for {trip.travelers === 1 ? "1 traveler" : "all " + trip.travelers + " travelers"}</p><dl className="budget-breakdown"><div><dt>Travel{missingCount("travel", budget.travelMissingCount)}</dt><dd>{tripLegs.some((leg) => travelPrice(leg, useMiles) !== null) ? displayPrice(budget.travelCents) : estimateUnset("travel", "Not estimated")}</dd></div><div><dt>Transit miscellaneous</dt><dd>{tripLegs.some((leg) => leg.miscCents !== null) ? displayPrice(budget.transitMiscCents) : estimateUnset("transitMiscellaneous", "Not set")}</dd></div><div><dt>Entry / visa fees</dt><dd>{budget.entryVisaFeesCents === null ? estimateUnset("entryVisaFees", "Not set") : formatCurrency(budget.entryVisaFeesCents, "USD")}</dd></div><div><dt>Hotels{missingCount("hotels", budget.hotelMissingCount)}</dt><dd><CurrencyTotals totals={budget.hotelsByCurrency} empty={estimateUnset("hotels", "Not estimated")} /></dd></div><div><dt>Activities{missingCount("activities", budget.activitiesMissingCount)}</dt><dd><CurrencyTotals totals={budget.activitiesByCurrency} empty={budget.activitiesMissingCount ? estimateUnset("activities", "Not estimated") : "$0"} /></dd></div><div><dt>Food{missingCount("food", budget.foodMissingCount)}</dt><dd><CurrencyTotals totals={budget.foodByCurrency} empty={budget.foodMissingCount ? estimateUnset("food", "Not estimated") : "$0"} /></dd></div><div><dt>Shopping</dt><dd><CurrencyTotals totals={budget.shoppingByCurrency} empty={estimateUnset("shopping", "Not set")} /></dd></div><div><dt>At home</dt><dd>{displayPrice(budget.homeCents)}</dd></div><div><dt>Miscellaneous{missingCount("miscellaneous", budget.miscMissingCount)}</dt><dd><CurrencyTotals totals={budget.miscellaneousByCurrency} empty={estimateUnset("miscellaneous", "Not estimated")} /></dd></div></dl><div className="budget-note">{budget.complete ? <CheckCircle2 size={17} /> : <MoreHorizontal size={20} />}<p>{budget.complete ? "All required estimates are added." : budget.missingCount + " " + (budget.missingCount === 1 ? "detail still needs" : "details still need") + " an estimate or a choice."}</p></div></aside>}
         </div>
       </>}
 

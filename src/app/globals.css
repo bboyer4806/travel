@@ -745,7 +745,7 @@ button svg,a svg {
 /* TRA-153: a + above each destination card, and below the last, adds a destination there. Its row is the space between
    the cards, and its button reaches only into their padding, clear of photos and details. With a mouse, one shows while
    the pointer is over it or a card beside it, or it has keyboard focus. Touchscreens always show them, each in its own
-   space between the cards, as 44 × 44 touch targets. */
+   space between the cards, as 44 × 44 touch targets. Phones show none (TRA-189). */
 .stop-insertion {
   display:flex;
   justify-content:center;
@@ -772,14 +772,6 @@ button svg,a svg {
 }
 
 }
-/* TRA-155: on phones, a trip's destination photos reach the top of their cards, so with a mouse each + takes a row as
-   tall as itself, clear of the photo below. Touchscreens' rows, next, already hold theirs. */
-@media(max-width:540px) {
-  .stop-insertion {
-  height:32px
-}
-
-}
 @media(pointer:coarse) {
   .stop-insertion {
   height:44px
@@ -787,6 +779,19 @@ button svg,a svg {
 .stop-insertion .button {
   flex-basis:44px;
   height:44px
+}
+
+}
+/* TRA-189: phones, up to 540 pixels wide, show no +, with a mouse or a touchscreen, so a trip's list of destinations is
+   less cluttered. A row that isn't displayed takes no room and Tab never reaches its button, and the cards are 17 pixels
+   apart, as before TRA-153. There, a destination goes between others with the heading's Add destination, then Move up
+   or Move down in its card's options menu. */
+@media(max-width:540px) {
+  .stop-insertion {
+  display:none
+}
+.destination-list {
+  gap:17px
 }
 
 }

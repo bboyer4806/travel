@@ -311,9 +311,13 @@ export function providersInOrder(providers: MedicalProvider[]): MedicalProvider[
   return [...providers].sort((a, b) => rank(a) - rank(b));
 }
 
-/** A link that calls a phone number as typed: its digits, after a plus sign when it has one. */
+/**
+ * A link that calls a phone number as typed: its digits, after a plus sign when it has one. A number with a plus sign is
+ * dialed internationally, without the trunk prefix written as (0) after its country code (TRA-192).
+ */
 export function telephoneHref(phone: string): string {
-  return "tel:" + (phone.includes("+") ? "+" : "") + phone.replace(/\D/g, "");
+  if (!phone.includes("+")) return "tel:" + phone.replace(/\D/g, "");
+  return "tel:+" + phone.replaceAll("(0)", "").replace(/\D/g, "");
 }
 
 /** A link that opens Google Maps at `query`: an address, or a latitude and longitude as "48.20849,16.37208". */

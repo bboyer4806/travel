@@ -6,6 +6,7 @@ import { EDITABLE_FIELDS, fieldColumn } from "../src/lib/editable-fields.ts";
 import { CHANGE_FIELDS, fieldProperties, TOOLS } from "../src/lib/mcp-tools.ts";
 import { formatCurrency } from "../src/lib/money.ts";
 import { readFields } from "../src/lib/store.ts";
+import { formatCalendarDate } from "../src/lib/trip-dates.ts";
 import { aiSetup, GUEST, NOW } from "./ai-fixtures.mjs";
 import { newItem } from "./budget-fixtures.mjs";
 
@@ -82,8 +83,8 @@ function sample(name, field, saved) {
     case "date": return ["2027-05-01", "2027-05-01"];
   }
 }
-/** A saved value as the owner reads it on a proposal's page, or null for none. */
-const shown = (field, value) => value === null || value === "" ? null : field.kind === "amount" ? formatCurrency(value, "USD") : field.kind === "boolean" ? (value ? "Yes" : "No") : String(value);
+/** A saved value as the owner reads it on a proposal's page, or null for none. A date reads with its weekday (TRA-54). */
+const shown = (field, value) => value === null || value === "" ? null : field.kind === "amount" ? formatCurrency(value, "USD") : field.kind === "boolean" ? (value ? "Yes" : "No") : field.kind === "date" ? formatCalendarDate(value) : String(value);
 /** A value of the wrong kind for a field, and the message refusing it. */
 function invalid(name, field) {
   switch (field.kind) {

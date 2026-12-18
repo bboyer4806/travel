@@ -401,7 +401,7 @@ test("ChatGPT and Claude propose nights spent traveling, previewed with the date
   const proposal = propose([{ type: "leg.save", id: outbound.id, method: "Flight", price: "", departure: "", arrival: "", url: "", notes: "", travelNights: 1 }]);
   const fields = proposal.preview[0].records.flatMap((record) => record.fields);
   assert.deepEqual(fields.find((field) => field.name === "Nights spent traveling"), { name: "Nights spent traveling", before: "0", after: "1" });
-  assert.deepEqual(fields.filter((field) => ["Arrival", "Departure"].includes(field.name)), [{ name: "Arrival", before: "2027-06-05", after: "2027-06-06" }, { name: "Departure", before: "2027-06-08", after: "2027-06-09" }]);
+  assert.deepEqual(fields.filter((field) => ["Arrival", "Departure"].includes(field.name)), [{ name: "Arrival", before: "Sat, Jun 5, 2027", after: "Sun, Jun 6, 2027" }, { name: "Departure", before: "Tue, Jun 8, 2027", after: "Wed, Jun 9, 2027" }], "with their weekdays (TRA-54)");
   assert.equal(store.getSnapshot().legs.find((leg) => leg.id === outbound.id).travelNights, 0, "proposing changes nothing");
   assert.equal(decide(proposal, true).status, "applied");
   assert.equal(store.aiTrip(ownerTrip).travel.find((leg) => leg.id === outbound.id).travelNights, 1, "assistants read them with the trip's travel");

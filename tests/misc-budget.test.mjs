@@ -75,3 +75,43 @@ test("budgets for an unknown trip count one missing estimate and are never compl
  assert.equal(budget.complete, false);
  assert.deepEqual(budget.totalsByCurrency, {});
 });
+// 900,001 nights at $99,999,999.99, the largest amount with cents Travel saves: a subtotal of $90,000,099,990,999.99, just
+// under Number.MAX_SAFE_INTEGER cents, which shows a cent short when cents are divided by 100 first.
+const vastNights = 900_001;
+const vastSubtotal = vastNights * (largestAmountMinor - 1);
+test("a sum too large to stay exact is null, not estimated, while each amount and smaller sum stays exact (TRA-194)", t => {
+ const { store, tripId } = setup(t);
+ const amount = "99999999.99";
+ const paris = addDestination(store, tripId, { nights: vastNights, hotelNightlyAmount: amount, foodBudgetMode: "daily", foodDailyAmount: amount, miscDailyAmount: "1" });
+ const lyon = addDestination(store, tripId, { city: "Lyon", nights: vastNights, hotelNightlyAmount: amount, foodBudgetMode: "daily", foodDailyAmount: "1", miscDailyAmount: "1" });
+ // A small hotel after the hotels' sum is too large leaves it too large: it never starts again from zero.
+ addDestination(store, tripId, { city: "Nice", nights: 1, hotelNightlyAmount: "100" });
+ const budget = calculateBudget(store.getSnapshot(), tripId);
+ assert.equal(calculateHotelEstimate(visit(store, paris)).subtotalMinor, vastSubtotal, "each stay's subtotal is exact");
+ assert.deepEqual(budget.hotelsByCurrency, { USD: null }, "two stays' hotels together are too large");
+ assert.deepEqual(budget.foodByCurrency, { USD: vastSubtotal + vastNights * 100 }, "a sum up to Number.MAX_SAFE_INTEGER cents is exact");
+ assert.deepEqual(budget.miscellaneousByCurrency, { USD: 2 * vastNights * 100 });
+ assert.deepEqual(budget.totalsByCurrency, { USD: null });
+ assert.deepEqual(calculateDestinationBudget(store.getSnapshot(), visit(store, paris)).totalsByCurrency, { USD: null }, "one stay's hotel and food together are too large");
+ assert.deepEqual(calculateDestinationBudget(store.getSnapshot(), visit(store, lyon)).totalsByCurrency, { USD: vastSubtotal + 2 * vastNights * 100 });
+ // A sum too large to show is no missing estimate: only Nice's miscellaneous and the four connections' prices are.
+ assert.deepEqual([budget.knownCount, budget.missingCount, budget.hotelMissingCount], [7, 5, 0]);
+});
+test("travel, spending in transit, activities, shopping and At home are null too from the first cent past Number.MAX_SAFE_INTEGER (TRA-194)", t => {
+ const { store, tripId } = setup(t);
+ for (const city of ["Paris", "Lyon"]) addDestination(store, tripId, { city, nights: 1, activitiesBudgetMode: "general", activitiesGeneralAmount: "1", shoppingAmount: "1" });
+ for (const price of ["1", "1"]) store.applyMutation({ type: "homeItem.save", ...newItem(), tripId, name: "Task", price, notes: "" });
+ const saved = store.getSnapshot();
+ // Amounts no save allows, which only sums of nearly a million amounts could reach: in each sum, `first` and 1 cent.
+ const sums = (first) => {
+  const amount = (index) => index === 0 ? first : index === 1 ? 1 : 0;
+  const budget = calculateBudget({ ...saved,
+   legs: saved.legs.map((leg, index) => ({ ...leg, priceCents: amount(index), miscCents: amount(index) })),
+   destinations: saved.destinations.map((item, index) => ({ ...item, activitiesGeneralMinor: amount(index), shoppingMinor: amount(index) })),
+   homeItems: saved.homeItems.map((item, index) => ({ ...item, priceCents: amount(index) })) }, tripId);
+  return [budget.travelCents, budget.transitMiscCents, budget.activitiesByCurrency.USD, budget.shoppingByCurrency.USD, budget.homeCents, budget.totalsByCurrency.USD];
+ };
+ const most = Number.MAX_SAFE_INTEGER;
+ assert.deepEqual(sums(most - 1), [most, most, most, most, most, null], "each sum is exact up to Number.MAX_SAFE_INTEGER, and all of them together aren't");
+ assert.deepEqual(sums(most), [null, null, null, null, null, null]);
+});

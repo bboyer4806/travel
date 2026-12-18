@@ -29,9 +29,18 @@ export function parseMinorAmount(value: string, currency: string | null, label: 
   return minor;
 }
 
+/**
+ * An amount in cents, exactly to the cent (TRA-194). It must be whole cents up to `Number.MAX_SAFE_INTEGER`, the most
+ * that stay exact: budgets show a larger sum as not estimated instead.
+ */
 export function formatCurrency(minor: number, currency: string): string {
   const digits = currencyDigits(currency);
-  return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: digits }).format(minor / 10 ** digits);
+  if (!Number.isSafeInteger(minor)) throw new Error("Only whole cents up to Number.MAX_SAFE_INTEGER can be shown exactly.");
+  // Intl.NumberFormat formats a decimal string exactly, while the number `minor / 100` can be a cent off above 2^46
+  // dollars. Truncated to whole dollars, that number is always exact.
+  const absolute = Math.abs(minor);
+  const amount = `${minor < 0 ? "-" : ""}${Math.trunc(absolute / 100)}.${String(absolute % 100).padStart(2, "0")}` as Intl.StringNumericLiteral;
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: absolute % 100 === 0 ? 0 : 2, maximumFractionDigits: digits }).format(amount);
 }
 
 export function minorAmountValue(minor: number | null | undefined, currency: string | null | undefined): string {

@@ -223,7 +223,7 @@ Before activating automatic deployment, test a successful transfer, checksum ver
 
 ## Replacing a lost Windows receiver (TRA-108)
 
-If the Windows receiver or its disk is lost, set up a new receiver with the identity's offline copy ([off-host backups](#travel-15-encrypted-off-host-backups-to-windows-11), step 6) instead of a new key pair. The host's `TRAVEL_BACKUP_RECIPIENT` then stays the same, and the one identity decrypts every backup, from before the loss and after. Until the new receiver works, every nightly backup fails and alerts, and every deployment stops at its backup.
+If the Windows receiver or its disk is lost or broken, set up a new receiver with the identity's offline copy ([off-host backups](#travel-15-encrypted-off-host-backups-to-windows-11), step 6) instead of a new key pair. The host's `TRAVEL_BACKUP_RECIPIENT` then stays the same, and the one identity decrypts every backup, from before the loss and after. If it was stolen, whoever has it holds the identity, so the new receiver gets a new key pair and a new offline copy, and the host its new recipient. Until the new receiver works, every nightly backup fails and alerts, and every deployment stops at its backup.
 
 1. **Remove the lost computer.** In the Tailscale admin console, remove it from the tailnet, so its Tailscale key, which never expires, stops working.
 
@@ -237,9 +237,18 @@ If the Windows receiver or its disk is lost, set up a new receiver with the iden
 
    The last command must print the host's `TRAVEL_BACKUP_RECIPIENT`. Protect the directory as in step 1, and return the drive to where it is kept.
 
-3. **Point the host at it.** In `/etc/travel-backup.env`, set `TRAVEL_BACKUP_WINDOWS_USER` and `TRAVEL_BACKUP_TAILSCALE_IP` to the new receiver's, leaving `TRAVEL_BACKUP_RECIPIENT` as it is, and replace the lost computer's line in `/etc/travel-backup-known-hosts` with the new receiver's SSH host key, verified out of band as in step 2.
+   If the lost computer was stolen, make a new key pair instead of copying the identity. The second command prints its public `age1...` recipient for step 3:
 
-4. **Verify.** Run `sudo /usr/local/sbin/travel-offhost-backup`, then decrypt its backup on the new receiver as in step 5. Older backups, such as any recovered from the lost computer's disk, decrypt with the same command.
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\age"
+   age-keygen -o "$env:USERPROFILE\.config\age\travel-identity.txt"
+   ```
+
+3. **Point the host at it.** In `/etc/travel-backup.env`, set `TRAVEL_BACKUP_WINDOWS_USER` and `TRAVEL_BACKUP_TAILSCALE_IP` to the new receiver's. Leave `TRAVEL_BACKUP_RECIPIENT` as it is, unless the lost computer was stolen: then set it to the new recipient. Replace the lost computer's line in `/etc/travel-backup-known-hosts` with the new receiver's SSH host key, verified out of band as in step 2.
+
+4. **Verify.** Run `sudo /usr/local/sbin/travel-offhost-backup`, then decrypt its backup on the new receiver as in step 5. Unless the lost computer was stolen, older backups, such as any recovered from its disk, decrypt with the same command.
+
+5. **After a theft, replace the offline copy.** Make the new identity's offline copy on another USB drive, as in step 6. Keep the old offline copy only to decrypt backups made before the theft, naming it with `-i` in step 5's command.
 
 ## Restore
 

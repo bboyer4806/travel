@@ -1,4 +1,4 @@
-// Production HTTP regressions for TRA-73, TRA-75, TRA-89, TRA-94, TRA-115, TRA-122, TRA-133, TRA-139, TRA-154, TRA-174 and TRA-179. Run after pnpm build with Node 24.
+// Production HTTP regressions for TRA-73, TRA-75, TRA-89, TRA-94, TRA-115, TRA-122, TRA-133, TRA-139, TRA-154, TRA-174, TRA-179 and TRA-191. Run after pnpm build with Node 24.
 // All writes and failure injection use a new, isolated database under test-results.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -25,6 +25,8 @@ mkdirSync("test-results", { recursive: true });
 const directory = mkdtempSync(resolve("test-results/review-errors-"));
 const database = join(directory, "planner.sqlite");
 const missingId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+// TRA-191: the Content-Security-Policy every response sends, so that no other site can show Travel in a frame.
+const noFraming = "frame-ancestors 'none'";
 const ownerEmail = "owner@example.test";
 const store = createStore(database, ownerEmail);
 const owner = store.authorizeAccount(ownerEmail);
@@ -152,6 +154,13 @@ for (const [label, firstPath] of [
     if (label === "page-first") {
       const validPaths = ["/", `/trips/${tripId}`, `/trips/${tripId}/destinations/${destinationId}/hotels`, "/destinations", `/destinations/${destinationId}`, `/destinations/${destinationId}/hotels`, "/access"];
       for (const path of validPaths) assert.equal((await server.request(path)).status, 200, path);
+      // TRA-191: a sibling site's frame would get the session cookie, so a click there could approve, allow or revoke
+      // something. Every response forbids framing: pages, the sign-in page, AI assistants and Connect, route handlers,
+      // and the error pages below.
+      for (const [path, options] of [["/"], ["/login", { headers: { Cookie: "" } }], ["/ai"], ["/ai/authorize"], ["/api/health"]]) {
+        const response = await server.request(path, options);
+        assert.deepEqual([response.status, response.headers.get("content-security-policy")], [200, noFraming], path);
+      }
       for (const path of [
         `/trips/${missingId}`,
         `/trips/${tripId}/destinations/${missingId}/hotels`,
@@ -162,7 +171,7 @@ for (const [label, firstPath] of [
         `/destinations/${destinationId}/unsupported`,
       ]) {
         const response = await server.request(path);
-        assert.equal(response.status, 404, path);
+        assert.deepEqual([response.status, response.headers.get("content-security-policy")], [404, noFraming], path);
         assert.match(await response.text(), /This page has moved on\./);
       }
       // TRA-89: a photo's thumbnail is served as the photo is, and a photo saved before thumbnails has one made from it
@@ -236,7 +245,10 @@ for (const [label, firstPath] of [
       db.exec("ALTER TABLE trips RENAME TO smoke_unavailable_trips");
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
-          for (const path of validPaths) assert.equal((await server.request(path)).status, 500, `Persistent data failure: ${path}`);
+          for (const path of validPaths) {
+            const response = await server.request(path);
+            assert.deepEqual([response.status, response.headers.get("content-security-policy")], [500, noFraming], `Persistent data failure: ${path}`);
+          }
         }
       } finally {
         db.exec("ALTER TABLE smoke_unavailable_trips RENAME TO trips");
@@ -453,5 +465,5 @@ try {
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { status: "unavailable" });
 } finally { await unavailable.stop(); }
-console.log("Passed production HTTP regressions: 200/404/500, persistent failure/recovery, health 200/503, and all three store initialization orders.");
+console.log("Passed production HTTP regressions: 200/404/500, framing forbidden, persistent failure/recovery, health 200/503, and all three store initialization orders.");
 console.log("Isolated fixture and server logs:", directory);

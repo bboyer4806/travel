@@ -23,6 +23,8 @@ export default function FeedbackProvider({ children }: { children: ReactNode }) 
   const preparing = useRef<Promise<boolean> | null>(null);
   /** A 429's message, which Send shows without asking the server until the sheet opens again. */
   const limited = useRef("");
+  /** The last send ended while the browser had closed the sheet, so the sheet's next opening shows its result (TRA-196). */
+  const unseen = useRef(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
@@ -67,11 +69,14 @@ export default function FeedbackProvider({ children }: { children: ReactNode }) 
   function open() {
     if (dialog.current?.open) return;
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (sent) { setMessage(""); setSent(false); }
-    setError("");
+    dialog.current?.showModal();
+    // The browser can close the sheet during a send (TRA-196). Opened again, the sheet leaves a send still going to show
+    // its result here, and shows the result of one that ended while it was closed instead of clearing it.
+    if (pending.current) return;
+    if (unseen.current) unseen.current = false;
+    else { if (sent) { setMessage(""); setSent(false); } setError(""); }
     limited.current = "";
     opening.current++;
-    dialog.current?.showModal();
     void prepare();
   }
   function close() {
@@ -107,7 +112,7 @@ export default function FeedbackProvider({ children }: { children: ReactNode }) 
           if (result.ok !== true) throw new Error(FEEDBACK_FAILURE);
           setSent(true);
         } catch (cause) { fail(cause); }
-        finally { pending.current = false; setBusy(false); }
+        finally { pending.current = false; setBusy(false); unseen.current = !dialog.current?.open; }
       }}>
         <label className="field"><span>Feedback</span><textarea name="message" rows={6} value={message} onChange={(event) => setMessage(event.target.value.slice(0, FEEDBACK_LIMIT))} maxLength={FEEDBACK_LIMIT} disabled={busy} aria-describedby={error ? "feedback-count feedback-error" : "feedback-count"} autoFocus /></label>
         <div className="feedback-trap" aria-hidden="true"><label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label></div>

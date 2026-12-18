@@ -243,6 +243,80 @@ test("feedback validation and character limit remain intact, and closing preserv
   assert.equal(ui.error(), undefined);
 });
 
+// The browser closes the sheet during a send, as Chrome does after repeated Escapes and Android's back button can,
+// without a cancel event the sheet can refuse (TRA-196).
+test("a send that succeeds after the browser closes the sheet shows its thanks when the sheet next opens", async () => {
+  const ui = harness([token("first-token"), success, token("reopened-token"), token("fresh-token")]);
+  ui.open();
+  await ui.settle();
+  ui.enter("Sent while closed");
+  const submission = ui.submit();
+  ui.dialog.close();
+  await ui.advance(1100);
+  await submission;
+  assert.equal(ui.requests[1].message, "Sent while closed");
+  ui.open();
+  await ui.settle();
+  assert.equal(ui.dialog.open, true);
+  assert.equal(ui.status(), "Thanks, your feedback was sent.");
+  ui.close();
+  ui.open();
+  await ui.settle();
+  assert.equal(ui.status(), undefined, "Once its thanks has shown, opening again starts a fresh message");
+  assert.equal(ui.message(), "");
+});
+
+test("a send that fails after the browser closes the sheet shows its error with the draft when the sheet next opens", async () => {
+  const ui = harness([
+    token("consumed-token"),
+    () => new Response("<html>Bad gateway</html>", { status: 502 }),
+    token("reopened-token"), success, token("fresh-token"),
+  ]);
+  ui.open();
+  await ui.settle();
+  ui.enter("Keep me after closing");
+  const submission = ui.submit();
+  ui.dialog.close();
+  await ui.advance(1100);
+  await submission;
+  ui.open();
+  await ui.settle();
+  assert.equal(ui.error(), FEEDBACK_FAILURE);
+  assert.equal(ui.message(), "Keep me after closing");
+  assert.equal(ui.send().props.disabled, false);
+  const retry = ui.submit();
+  await ui.advance(1100);
+  await retry;
+  assert.equal(ui.requests[3].token, "reopened-token");
+  assert.equal(ui.requests[3].message, "Keep me after closing");
+  assert.equal(ui.status(), "Thanks, your feedback was sent.");
+  ui.close();
+  ui.open();
+  await ui.settle();
+  assert.equal(ui.status(), undefined, "A result shown while the sheet was open is cleared as before");
+  assert.equal(ui.message(), "");
+});
+
+test("reopening the sheet during its send leaves the send to finish and show its result", async () => {
+  let finishOpen;
+  const ui = harness([() => new Promise((resolve) => { finishOpen = resolve; }), success]);
+  ui.open();
+  ui.enter("Reopened while sending");
+  const submission = ui.submit();
+  ui.dialog.close();
+  ui.open();
+  assert.equal(ui.dialog.open, true);
+  assert.equal(ui.send().props.disabled, true, "The reopened sheet is still sending");
+  finishOpen(Response.json({ token: "first-token" }));
+  await ui.settle();
+  await ui.advance(1100);
+  await submission;
+  assert.equal(ui.requests.length, 2, "Reopening during a send asks for no token of its own");
+  assert.equal(ui.requests[1].token, "first-token");
+  assert.equal(ui.requests[1].message, "Reopened while sending");
+  assert.equal(ui.status(), "Thanks, your feedback was sent.");
+});
+
 test("closing and reopening ignores a late token from the previous opening", async () => {
   let finishOldOpen;
   const ui = harness([() => new Promise((resolve) => { finishOldOpen = resolve; }), token("current-token"), success]);

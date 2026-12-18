@@ -1,5 +1,6 @@
 import type { FoodBudgetMode, ActivitiesBudgetMode, Budget, Candidate, Category, Destination, DestinationVisit, Snapshot, TravelLeg, Trip, TripStop } from "./types";
 import { nightsToBudgetDays } from "./destination-duration.ts";
+import { flightMiles } from "./transportation-methods.ts";
 
 type MiscellaneousInput = Pick<DestinationVisit, "nights" | "miscDailyMinor" | "miscCurrency">;
 type FoodEstimateInput = Pick<DestinationVisit, "nights" | "foodDailyMinor" | "foodCurrency">;
@@ -155,10 +156,19 @@ function routeLegs(snapshot: Snapshot, tripId: string, visits: { stop: TripStop 
 }
 
 /**
- * Currencies stay separate. Travel, miscellaneous spending in transit, entry and visa fees and at-home costs are always
- * USD, so they are totaled in cents.
+ * A connection's price as the trip estimate counts it, or null when unknown. With `useMiles`, the trip page's Use miles
+ * switch (TRA-187), a flight with miles is paid with them, so it costs nothing in cash, whatever its price.
  */
-export function calculateBudget(snapshot: Snapshot, tripId: string): Budget {
+export function travelPrice(leg: TravelLeg, useMiles: boolean): number | null {
+  return useMiles && flightMiles(leg) !== null ? 0 : leg.priceCents;
+}
+
+/**
+ * Currencies stay separate. Travel, miscellaneous spending in transit, entry and visa fees and at-home costs are always
+ * USD, so they are totaled in cents. Only the trip page passes `useMiles`, while its Use miles switch is on (TRA-187):
+ * everywhere else, every connection's price counts.
+ */
+export function calculateBudget(snapshot: Snapshot, tripId: string, useMiles = false): Budget {
   const budget: Budget = {
     homeCents: 0,
     travelCents: 0,
@@ -215,7 +225,7 @@ export function calculateBudget(snapshot: Snapshot, tripId: string): Budget {
   }
 
   for (const leg of routeLegs(snapshot, tripId, visits)) {
-    add({ amount: leg?.priceCents ?? null, currency: "USD", category: "travel" });
+    add({ amount: leg ? travelPrice(leg, useMiles) : null, currency: "USD", category: "travel" });
     // Miscellaneous spending on the way is optional: blank adds no cost and is not a missing estimate (TRA-26).
     if (leg?.miscCents != null) add({ amount: leg.miscCents, currency: "USD", category: "transitMiscellaneous" });
   }
@@ -288,9 +298,9 @@ export function unsetStayAmount(snapshot: Snapshot, stop: TripStop, visit: Desti
  * The first amount a category of a trip's estimate lacks, in route order, or null when it has every one (TRA-165): the
  * connections from the departing city to the return city, then each stay's as above. Shopping and miscellaneous spending
  * in transit are optional, so theirs is the first stay or connection without one. Entry and visa fees are the trip's own
- * optional amount, entered in its editor (TRA-159).
+ * optional amount, entered in its editor (TRA-159). With `useMiles`, Travel lacks no flight with miles (TRA-187).
  */
-export function unsetTripAmount(snapshot: Snapshot, tripId: string, category: EstimateCategory): UnsetAmount | null {
+export function unsetTripAmount(snapshot: Snapshot, tripId: string, category: EstimateCategory, useMiles = false): UnsetAmount | null {
   if (category === "entryVisaFees") {
     const trip = snapshot.trips.find((item) => item.id === tripId);
     return trip && trip.entryVisaFeesCents === null ? { kind: "trip", trip, field: "entryVisaFeesAmount" } : null;
@@ -298,7 +308,7 @@ export function unsetTripAmount(snapshot: Snapshot, tripId: string, category: Es
   const visits = tripVisits(snapshot, tripId);
   if (category === "travel" || category === "transitMiscellaneous") {
     const field = category === "travel" ? "price" : "miscAmount";
-    const leg = routeLegs(snapshot, tripId, visits).find((item) => item && (field === "price" ? item.priceCents : item.miscCents) === null);
+    const leg = routeLegs(snapshot, tripId, visits).find((item) => item && (field === "price" ? travelPrice(item, useMiles) : item.miscCents) === null);
     return leg ? { kind: "leg", leg, field } : null;
   }
   for (const { stop, visit } of visits) {

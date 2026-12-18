@@ -118,7 +118,7 @@ const HELP: { [Route in SignedInRoute]: Route extends `${string}/[category]` ? R
       "Map: places by address or coordinates; a dashed ring is approximate. Checkboxes filter them. Point or tab to a marker to preview it; select it for View details.",
       "Select an idea or church for details; Previous, Next or a swipe shows other activities, and an idea's star marks it Must do. Manage reorders, chooses, deletes.",
       "Select a heading, like Map or Churches, to show or hide it. Entry requirements, Health and safety and Typical weather show Edit and Clear only when open.",
-      "Hearts like it, its ideas and churches. In your trips lists your trips that visit it, with nights and estimates. Its owner can delete it once no trip visits it.",
+      "Hearts like it, its ideas and churches. In your trips lists your trips that visit it: nights, dates, estimates. Its owner can delete it once no trip visits it.",
     ],
   },
   "/destinations/[destinationId]/[category]": IDEA_PAGES,
@@ -162,7 +162,7 @@ const HELP: { [Route in SignedInRoute]: Route extends `${string}/[category]` ? R
   "/ai/proposals/[proposalId]": {
     title: "Proposal",
     points: [
-      "Changes ChatGPT or Claude proposes, with every record each one adds, changes or deletes, before and after.",
+      "Changes ChatGPT or Claude proposes, with every record each one adds, changes or deletes, before and after, dates with their weekdays.",
       "While it waits, the photos it adds, changes or deletes show beside their records, as do a trip's current and proposed headline images.",
       "A destination's monthly averages show their source, reference years and every month, each saved value beside the proposed one.",
       "Approve every change makes them all exactly as shown, or none if Travel has changed since.",

@@ -3,6 +3,7 @@ import { EDITABLE_FIELDS, fieldColumn } from "./editable-fields.ts";
 import { formatCurrency } from "./money.ts";
 import { RESTAURANT_TYPE_LABELS } from "./types.ts";
 import { hasBestTime } from "./trip-best-time.ts";
+import { formatCalendarDate } from "./trip-dates.ts";
 import { climateAveragesText, climateFromJson, formatReferenceYears, MONTHS } from "./typical-weather.ts";
 import type { CoordinatesAccuracy } from "./coordinates";
 import type { EditableField } from "./editable-fields";
@@ -51,14 +52,17 @@ export interface PreviewRecord { action: "Adds" | "Changes" | "Deletes"; record:
 /** One proposed change as the owner reviews it: what it does, and every record it adds, changes or deletes. */
 export interface PreviewChange { operation: string; records: PreviewRecord[] }
 
-/** How a column's values read. A record of monthly averages ("climate") reads as several fields, its source, reference years and every month (TRA-158). */
-type Format = "text" | "number" | "order" | "money" | "flag" | "json" | "account" | "restaurantTypes" | "climate" | "accuracy" | "review";
+/**
+ * How a column's values read. A record of monthly averages ("climate") reads as several fields, its source, reference years
+ * and every month (TRA-158). A calendar date reads with its weekday, as the trip page shows it (TRA-54).
+ */
+type Format = "text" | "number" | "order" | "money" | "flag" | "json" | "account" | "restaurantTypes" | "climate" | "accuracy" | "review" | "date";
 /** An idea's and a church's coordinates (TRA-150), which the owner sees before approving, and whether they wait to be reviewed. */
 const COORDINATE_COLUMNS: Record<string, [string, Format]> = {
   latitude: ["Latitude", "number"], longitude: ["Longitude", "number"], coordinatesAccuracy: ["Coordinates accuracy", "accuracy"], coordinatesReview: ["Coordinates to review", "review"],
 };
 /** How each kind of editable field reads (TRA-174). */
-const FIELD_FORMATS: Record<EditableField["kind"], Format> = { text: "text", url: "text", amount: "money", boolean: "flag", whole: "number", number: "number", choice: "text", date: "text" };
+const FIELD_FORMATS: Record<EditableField["kind"], Format> = { text: "text", url: "text", amount: "money", boolean: "flag", whole: "number", number: "number", choice: "text", date: "date" };
 /** A record's editable fields by their columns, each with its label and how it reads, or null where it isn't shown, from the contract (TRA-174). */
 export function fieldColumns(fields: Record<string, EditableField>): Record<string, [string, Format] | null> {
   return Object.fromEntries(Object.entries(fields).map(([name, field]) => [fieldColumn(name, field), field.label === null ? null : [field.label, FIELD_FORMATS[field.kind]]]));
@@ -83,7 +87,7 @@ export const PREVIEW_COLUMNS: Record<DataTable, Record<string, [string, Format] 
   // Each like's record names its item and the account that likes it (TRA-31). Proposals never like anything, but a trip,
   // destination, idea or church one deletes takes its likes with it.
   trip_likes: { tripId: null, accountId: null },
-  trip_stops: { id: null, tripId: null, destinationId: null, position: ["Order", "order"], arrivalDate: ["Arrival", "text"], departureDate: ["Departure", "text"], legacyArrivalDate: null, legacyDepartureDate: null, ...fieldColumns(EDITABLE_FIELDS.trip_stops) },
+  trip_stops: { id: null, tripId: null, destinationId: null, position: ["Order", "order"], arrivalDate: ["Arrival", "date"], departureDate: ["Departure", "date"], legacyArrivalDate: null, legacyDepartureDate: null, ...fieldColumns(EDITABLE_FIELDS.trip_stops) },
   legs: { id: null, tripId: null, fromId: null, toId: null, itineraryJson: ["Itinerary", "json"], linksJson: ["Research links", "json"], ...fieldColumns(EDITABLE_FIELDS.legs) },
   layover_plans: {
     legId: null, layoverId: null, timeZone: ["Time zone", "text"], arrival: ["Arriving flight lands", "text"], departure: ["Connecting flight departs", "text"],
@@ -243,6 +247,7 @@ function display(format: Exclude<Format, "climate">, value: Value, email: (accou
   if (value === null || value === "") return null;
   switch (format) {
     case "text": case "number": return String(value);
+    case "date": return formatCalendarDate(String(value));
     case "order": return String(Number(value) + 1);
     case "money": return formatCurrency(Number(value), "USD");
     case "flag": return value === 1 ? "Yes" : "No";

@@ -740,7 +740,7 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
         {stays.length ? <ul className="destination-trips">{stays.map(({ trip: visiting, stop: stay }) => {
           const estimate = calculateDestinationBudget(data, { ...place, nights: stay.nights });
           return <li key={stay.id}><Link href={"/trips/" + visiting.id + "#destination-" + stay.id}>{visiting.name}</Link>
-            <span>{stay.nights === null ? "Nights unknown" : count(stay.nights, "night", "nights")}{stay.arrivalDate && stay.departureDate ? " · " + formatCalendarDate(stay.arrivalDate) + " → " + formatCalendarDate(stay.departureDate) : ""}</span>
+            <span>{stay.nights === null ? "Nights unknown" : count(stay.nights, "night", "nights")}{" · " + (stay.arrivalDate && stay.departureDate ? formatCalendarDate(stay.arrivalDate) + " → " + formatCalendarDate(stay.departureDate) : "Dates not yet calculable")}</span>
             <span><strong><CurrencyTotals totals={estimate.totalsByCurrency} /></strong> {estimate.complete ? "estimate" : "partial estimate"}</span></li>;
         })}</ul> : <p className="helper">Not in any of your trips. It stays here with everything saved for it.</p>}
         <p className="helper">Changes here appear in every trip that visits this destination. Each trip keeps its own nights, dates, stay notes, and travel connections.</p>

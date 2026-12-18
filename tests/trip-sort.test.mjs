@@ -277,6 +277,8 @@ function homePage(store) {
   const unused = new Proxy({}, { get: () => () => null });
   const require = (name) => name.endsWith(".module.css") ? cssModule : modules[name] ?? unused;
   modules["@/components/trip-tags"] = load("../src/components/trip-tags.tsx", require);
+  // Each card shows its estimate's total as each destination's budget shows amounts.
+  modules["@/components/destination-budget"] = load("../src/components/destination-budget.tsx", require);
   const { default: PlannerApp } = load("../src/components/planner-app.tsx", require);
   function render(node) {
     if (Array.isArray(node)) return [...node].flatMap(render);
@@ -306,6 +308,11 @@ function homePage(store) {
     parts: () => section().props.children.map((child) => child.type + (child.props.className ? "." + child.props.className : "")),
     /** The trip cards' names, in the order they show. */
     cards: () => all().filter((node) => node.type === "article" && node.props.className.startsWith("trip-card ")).map((card) => text(within(card).find((node) => node.type === "h3"))),
+    /** Each trip card's estimated budget, in the order they show, as its name, total and status. */
+    estimates: () => all().filter((node) => node.type === "article" && node.props.className.startsWith("trip-card ")).map((card) => {
+      const [, total, status] = within(card).find((node) => node.props.className === "card-budget").props.children[0].props.children;
+      return [text(within(card).find((node) => node.type === "h3")), text(total), text(status)];
+    }),
     note: () => { const note = all().find((node) => node.props.className === "helper trip-order-note"); return note && text(note); },
     choose(sort) { select().props.onChange({ target: { value: sort } }); show(); },
     search(value) { all().find((node) => node.type === "input" && node.props["aria-label"] === "Search trips").props.onChange({ target: { value } }); show(); },
@@ -386,4 +393,17 @@ test("Sort by fits a phone beside its label, at a size phones don't zoom into (T
   const rules = cssRules("../src/app/globals.css").filter(([selectors]) => selectors === ".trip-sort select");
   assert.deepEqual(rules.map(([, declarations, atRule]) => [atRule, declarations["font-size"], declarations.flex, declarations["min-width"]]),
     [[null, "13px", undefined, undefined], ["@media(max-width:540px)", "16px", "1", "0"]]);
+});
+
+test("a trip whose estimated total is too large to stay exact shows it as not estimated on its card, and has no cost to compare (TRA-194)", (t) => {
+  const { store, addTrip } = planner(t);
+  const rome = addTrip("Rome");
+  typed(store, rome, "Rome", { nights: 2, hotelNightlyAmount: "100" });
+  // 900,001 nights at $99,999,999.99 a night for the hotel and for food: each subtotal is exact, and together they aren't.
+  const vast = addTrip("Forever");
+  typed(store, vast, "Vienna", { nights: 900_001, hotelNightlyAmount: "99999999.99", foodBudgetMode: "daily", foodDailyAmount: "99999999.99" });
+  assert.deepEqual(homePage(store).estimates(), [["Rome", "$200", "Partial estimate"], ["Forever", "Not estimated", "Partial estimate"]]);
+  // Unknown values sort last either way, never as zero, as trips without an amount do.
+  assert.deepEqual(names(store, "highestCost"), ["Rome", "Forever"]);
+  assert.deepEqual(names(store, "lowestCost"), ["Rome", "Forever"]);
 });

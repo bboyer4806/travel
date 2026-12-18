@@ -1,5 +1,6 @@
 import type { FoodBudgetMode, ActivitiesBudgetMode, Budget, Candidate, Category, Destination, DestinationVisit, Snapshot, TravelLeg, Trip, TripStop } from "./types";
 import { nightsToBudgetDays } from "./destination-duration.ts";
+import { flightMiles } from "./transportation-methods.ts";
 
 type MiscellaneousInput = Pick<DestinationVisit, "nights" | "miscDailyMinor" | "miscCurrency">;
 type FoodEstimateInput = Pick<DestinationVisit, "nights" | "foodDailyMinor" | "foodCurrency">;
@@ -24,7 +25,8 @@ export interface AccommodationBudget {
   currency: string | null;
 }
 export interface DestinationBudget {
-  totalsByCurrency: Record<string, number>;
+  /** Each currency's total, or null when it is too large to stay exact (TRA-194). */
+  totalsByCurrency: Record<string, number | null>;
   knownCount: number;
   missingCount: number;
   complete: boolean;
@@ -119,11 +121,26 @@ function destinationCosts(snapshot: Snapshot, destination: DestinationVisit): Co
   return costs;
 }
 
+/**
+ * A sum with an amount added. A sum past `Number.MAX_SAFE_INTEGER` cents is too large to stay exact, so it is null, not
+ * estimated, and stays null as amounts are added: Travel never shows an inexact total (TRA-194).
+ */
+function addExact(sum: number | null, amount: number): number | null {
+  if (sum === null) return null;
+  const total = sum + amount;
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+/** Adds an amount to its currency's sum, from zero, as `addExact` does. */
+function addToCurrency(sums: Record<string, number | null>, currency: string, amount: number) {
+  sums[currency] = addExact(sums[currency] === undefined ? 0 : sums[currency], amount);
+}
+
 function addCost(budget: DestinationBudget, cost: Cost) {
   if (cost.amount === null || cost.currency === null) {
     budget.missingCount += 1;
   } else {
-    budget.totalsByCurrency[cost.currency] = (budget.totalsByCurrency[cost.currency] ?? 0) + cost.amount;
+    addToCurrency(budget.totalsByCurrency, cost.currency, cost.amount);
     budget.knownCount += 1;
   }
 }
@@ -155,10 +172,19 @@ function routeLegs(snapshot: Snapshot, tripId: string, visits: { stop: TripStop 
 }
 
 /**
- * Currencies stay separate. Travel, miscellaneous spending in transit, entry and visa fees and at-home costs are always
- * USD, so they are totaled in cents.
+ * A connection's price as the trip estimate counts it, or null when unknown. With `useMiles`, the trip page's Use miles
+ * switch (TRA-187), a flight with miles is paid with them, so it costs nothing in cash, whatever its price.
  */
-export function calculateBudget(snapshot: Snapshot, tripId: string): Budget {
+export function travelPrice(leg: TravelLeg, useMiles: boolean): number | null {
+  return useMiles && flightMiles(leg) !== null ? 0 : leg.priceCents;
+}
+
+/**
+ * Currencies stay separate. Travel, miscellaneous spending in transit, entry and visa fees and at-home costs are always
+ * USD, so they are totaled in cents. Only the trip page passes `useMiles`, while its Use miles switch is on (TRA-187):
+ * everywhere else, every connection's price counts.
+ */
+export function calculateBudget(snapshot: Snapshot, tripId: string, useMiles = false): Budget {
   const budget: Budget = {
     homeCents: 0,
     travelCents: 0,
@@ -190,32 +216,35 @@ export function calculateBudget(snapshot: Snapshot, tripId: string): Budget {
     addCost(budget, cost);
     if (cost.category === "miscellaneous") {
       if (cost.amount === null || cost.currency === null) budget.miscMissingCount += 1;
-      else budget.miscellaneousByCurrency[cost.currency] = (budget.miscellaneousByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.miscellaneousByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "shopping") {
-      if (cost.amount !== null && cost.currency !== null) budget.shoppingByCurrency[cost.currency] = (budget.shoppingByCurrency[cost.currency] ?? 0) + cost.amount;
+      if (cost.amount !== null && cost.currency !== null) addToCurrency(budget.shoppingByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "home") {
-      if (cost.amount !== null) budget.homeCents += cost.amount;
+      if (cost.amount !== null) budget.homeCents = addExact(budget.homeCents, cost.amount);
     } else if (cost.category === "travel") {
       if (cost.amount === null || cost.currency === null) budget.travelMissingCount += 1;
-      else budget.travelCents += cost.amount;
+      else budget.travelCents = addExact(budget.travelCents, cost.amount);
     } else if (cost.category === "transitMiscellaneous") {
-      if (cost.amount !== null) budget.transitMiscCents = (budget.transitMiscCents ?? 0) + cost.amount;
+      if (cost.amount !== null) budget.transitMiscCents = addExact(budget.transitMiscCents, cost.amount);
     } else if (cost.category === "entryVisaFees") {
       budget.entryVisaFeesCents = cost.amount;
     } else if (cost.category === "food") {
       if (cost.amount === null || cost.currency === null) budget.foodMissingCount += 1;
-      else budget.foodByCurrency[cost.currency] = (budget.foodByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.foodByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "activities") {
       if (cost.amount === null || cost.currency === null) budget.activitiesMissingCount += 1;
-      else budget.activitiesByCurrency[cost.currency] = (budget.activitiesByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.activitiesByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "hotels") {
       if (cost.amount === null || cost.currency === null) budget.hotelMissingCount += 1;
-      else budget.hotelsByCurrency[cost.currency] = (budget.hotelsByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.hotelsByCurrency, cost.currency, cost.amount);
     }
   }
 
-  for (const leg of routeLegs(snapshot, tripId, visits)) {
-    add({ amount: leg?.priceCents ?? null, currency: "USD", category: "travel" });
+  const legs = routeLegs(snapshot, tripId, visits);
+  // Spending in transit is not set until a connection has some, and then starts from zero (TRA-26).
+  if (legs.some((leg) => leg?.miscCents != null)) budget.transitMiscCents = 0;
+  for (const leg of legs) {
+    add({ amount: leg ? travelPrice(leg, useMiles) : null, currency: "USD", category: "travel" });
     // Miscellaneous spending on the way is optional: blank adds no cost and is not a missing estimate (TRA-26).
     if (leg?.miscCents != null) add({ amount: leg.miscCents, currency: "USD", category: "transitMiscellaneous" });
   }
@@ -288,9 +317,9 @@ export function unsetStayAmount(snapshot: Snapshot, stop: TripStop, visit: Desti
  * The first amount a category of a trip's estimate lacks, in route order, or null when it has every one (TRA-165): the
  * connections from the departing city to the return city, then each stay's as above. Shopping and miscellaneous spending
  * in transit are optional, so theirs is the first stay or connection without one. Entry and visa fees are the trip's own
- * optional amount, entered in its editor (TRA-159).
+ * optional amount, entered in its editor (TRA-159). With `useMiles`, Travel lacks no flight with miles (TRA-187).
  */
-export function unsetTripAmount(snapshot: Snapshot, tripId: string, category: EstimateCategory): UnsetAmount | null {
+export function unsetTripAmount(snapshot: Snapshot, tripId: string, category: EstimateCategory, useMiles = false): UnsetAmount | null {
   if (category === "entryVisaFees") {
     const trip = snapshot.trips.find((item) => item.id === tripId);
     return trip && trip.entryVisaFeesCents === null ? { kind: "trip", trip, field: "entryVisaFeesAmount" } : null;
@@ -298,7 +327,7 @@ export function unsetTripAmount(snapshot: Snapshot, tripId: string, category: Es
   const visits = tripVisits(snapshot, tripId);
   if (category === "travel" || category === "transitMiscellaneous") {
     const field = category === "travel" ? "price" : "miscAmount";
-    const leg = routeLegs(snapshot, tripId, visits).find((item) => item && (field === "price" ? item.priceCents : item.miscCents) === null);
+    const leg = routeLegs(snapshot, tripId, visits).find((item) => item && (field === "price" ? travelPrice(item, useMiles) : item.miscCents) === null);
     return leg ? { kind: "leg", leg, field } : null;
   }
   for (const { stop, visit } of visits) {

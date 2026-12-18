@@ -146,8 +146,9 @@ test("tablets, desktops and destination pages keep the main photo inside the car
   }
 });
 
-test("each + between a trip's destination cards stays clear of their photos and details, with a mouse or a finger, at every width (TRA-155)", () => {
-  for (const width of [...PHONES, ...WIDER]) for (const input of [MOUSE, TOUCH]) {
+test("each + between a trip's destination cards stays clear of their photos and details, with a mouse or a finger, at every width that shows one (TRA-155)", () => {
+  // Phones show no + (TRA-189).
+  for (const width of WIDER) for (const input of [MOUSE, TOUCH]) {
     const screen = `${width}px with ${input === MOUSE ? "a mouse" : "a touchscreen"}`;
     // TRA-153's + is centered in its row, between two cards, and reaches past the row into each by this much.
     const row = parseInt(styles(GLOBALS, [".stop-insertion"], width, input).height);

@@ -42,7 +42,8 @@ After building, CI runs `node scripts/review-errors-smoke.mjs` against disposabl
 fixture sessions to check production HTTP errors, recovery, cross-bundle save validation,
 connecting Claude through OAuth, MCP and the owner's Server Actions, proposing, showing,
 approving and rejecting photo changes, proposing, showing and approving trips' headline images (TRA-174), serving trips' headline images and their large versions only to accounts that can open them,
-Add image by URL's refusals, and previewing a HEIC photo for a photo editor, with the preview's refusals (TRA-179).
+Add image by URL's refusals, previewing a HEIC photo for a photo editor, with the preview's refusals (TRA-179), and
+that pages, route handlers and error pages forbid framing (TRA-191).
 Fix regressions caused by your change; report unrelated baseline failures and blocked checks.
 Repeat passing checks when subsequent changes affect their coverage or required gates demand it.
 
@@ -57,6 +58,9 @@ Repeat passing checks when subsequent changes affect their coverage or required 
   `/api/health` are public, with what ChatGPT and Claude need to connect: OAuth metadata under
   `/.well-known` and `/api/oauth/register` and `/api/oauth/token`. `/api/mcp` takes only an AI
   connection's access token. Only the Google callback route may start a session, never an action.
+- No site may show Travel in a frame (TRA-191): `headers()` in `next.config.ts` sends
+  `Content-Security-Policy: frame-ancestors 'none'` with every response, since the SameSite=Lax session cookie
+  reaches frames on sibling boyersoftware.com sites. So Travel can't frame its own pages either.
 - Authorized accounts and sessions are the store's `accounts` and `sessions` tables: emails, each
   bound to Google's stable subject at first sign-in, and hashed session tokens.
 - Each trip has one owner (`trips.ownerId`) and is shared through `trip_shares` (TRA-104). The
@@ -259,10 +263,16 @@ Repeat passing checks when subsequent changes affect their coverage or required 
   USD currency fields for storage compatibility; never convert or relabel unexpected non-USD data.
   `0` is known; `null` is not estimated, except optional at-home, shopping, transit miscellaneous and trips' entry and
   visa fee (TRA-159) amounts, where it is not set and adds no cost.
-  Budget math lives in `src/lib/budget.ts`. Parsing, validation messages, formatting, input values
-  and the $100,000,000 limit for every amount, prices included, live in `src/lib/money.ts`.
+  Budget math lives in `src/lib/budget.ts`, which adds amounts only with `addExact`: a sum past
+  `Number.MAX_SAFE_INTEGER` cents is null, not estimated, never inexact (TRA-194). Parsing, validation messages, formatting,
+  input values and the $100,000,000 limit for every amount, prices included, live in `src/lib/money.ts`; `formatCurrency`
+  shows whole cents up to `Number.MAX_SAFE_INTEGER` exactly and refuses any other number.
   A flight's `milesRequired` (TRA-186), an editable field shown by `src/components/connection-flight.tsx`, is whole
   airline miles for the whole party, not an amount: null is unknown, and Travel never converts it or counts it in a budget.
+  A flight has miles only as its card shows them, by `flightMiles` in `src/lib/transportation-methods.ts`. Use miles
+  (TRA-187), a switch in Between the places that, like Sort by, saves nothing, is the `useMiles` of `calculateBudget`
+  and `unsetTripAmount`, which only the trip's page passes: `travelPrice` then counts each flight with miles as $0, and
+  every other caller counts prices.
 - Image upload types and size and gallery limits live in `src/lib/image-limits.ts`, as do the limits
   on the photos one AI proposal downloads and the sizes photos and their large versions are saved at. The photo
   editors, upload decoding, the store and the MCP tools use them, and messages state them from there.

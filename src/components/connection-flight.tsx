@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { isFlight } from "@/lib/transportation-methods";
+import { flightMiles, isFlight } from "@/lib/transportation-methods";
 import type { TravelLeg } from "@/lib/types";
 import styles from "./connection-flight.module.css";
 
@@ -37,21 +37,26 @@ export function TransportationFields({ leg, method, onMethodChange, layovers }: 
 /**
  * A flight's Estimated miles required (TRA-186), which its connection's editor shows directly below Estimated price (USD).
  * It is the whole party's airline miles for the whole connection, a whole number, or blank when unknown, and the trip
- * estimate never counts it. Like Airline and Flight number, it shows only while `method` names an airplane, so changing
- * the transportation never clears it. Hidden, it is also disabled, so a save leaves it out, which keeps the saved number,
- * and nothing typed in it can stop the save, as a hidden field the browser finds invalid would, without saying why.
+ * estimate never counts it: on the trip's page, Use miles leaves out the flight's price instead (TRA-187). Like Airline
+ * and Flight number, it shows only while `method` names an airplane, so changing the transportation never clears it.
+ * Hidden, it is also disabled, so a save leaves it out, which keeps the saved number, and nothing typed in it can stop
+ * the save, as a hidden field the browser finds invalid would, without saying why.
  */
 export function FlightMilesField({ leg, method }: { leg: Pick<TravelLeg, "milesRequired">; method: string }) {
   const flight = isFlight(method);
   return <div className="wide" hidden={!flight}>
-    <label className="field"><span>Estimated miles required</span><input name="milesRequired" type="number" inputMode="numeric" className="no-spin-buttons" min="0" max={Number.MAX_SAFE_INTEGER} step="1" defaultValue={leg.milesRequired ?? ""} placeholder="Not estimated" disabled={!flight} /><small>Airline miles instead of the price: the total for the whole party for the full connection, including layovers. The trip estimate counts only the price. Leave blank if unknown.</small></label>
+    <label className="field"><span>Estimated miles required</span><input name="milesRequired" type="number" inputMode="numeric" className="no-spin-buttons" min="0" max={Number.MAX_SAFE_INTEGER} step="1" defaultValue={leg.milesRequired ?? ""} placeholder="Not estimated" disabled={!flight} /><small>Airline miles instead of the price: the total for the whole party for the full connection, including layovers. The trip estimate counts the price, and leaves it out while Use miles is on. Leave blank if unknown.</small></label>
   </div>;
 }
 
-/** A flight's estimated miles on its card, below its price, once entered, such as 125,000 miles required (TRA-186). A connection that isn't a flight shows none. */
+/**
+ * A flight's estimated miles on its card, below its price, once entered, such as 125,000 miles required (TRA-186). A
+ * connection that isn't a flight shows none. Use miles pays with miles exactly the flights that show them (TRA-187).
+ */
 export function FlightMiles({ leg }: { leg: Pick<TravelLeg, "method" | "milesRequired"> }) {
-  if (!isFlight(leg.method) || leg.milesRequired === null) return null;
-  return <span className="price">{`${leg.milesRequired.toLocaleString("en-US")} ${leg.milesRequired === 1 ? "mile" : "miles"} required`}</span>;
+  const miles = flightMiles(leg);
+  if (miles === null) return null;
+  return <span className="price">{`${miles.toLocaleString("en-US")} ${miles === 1 ? "mile" : "miles"} required`}</span>;
 }
 
 /** A flight's airline and flight number on its card, each only once entered. A connection that isn't a flight shows neither. */

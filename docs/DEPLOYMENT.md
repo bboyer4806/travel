@@ -158,13 +158,13 @@ Copy successful backups to separate storage; backups on the same disk are insuff
 
 ## Travel 1.5: encrypted off-host backups to Windows 11
 
-GitHub deployment fails closed when a fresh off-host backup cannot be verified. Installing the code does not by itself configure the server, the Windows 11 receiver, or an automatic schedule; repeat these steps for a replacement server or receiver.
+GitHub deployment fails closed when a fresh off-host backup cannot be verified. Installing the code does not by itself configure the server, the Windows 11 receiver, or an automatic schedule; repeat these steps for a replacement server, keeping the receiver's key pair, and replace a lost receiver as in [Replacing a lost Windows receiver](#replacing-a-lost-windows-receiver-tra-108).
 
 The production database, including all gallery photos stored as SQLite BLOBs, is backed up online using the existing validated `scripts/backup.mjs`. The server encrypts each snapshot with [age](https://age-encryption.org/), sends only the encrypted file to an always-on Windows 11 computer over Tailscale and OpenSSH, and asks the receiver to independently verify its SHA-256 hash. Temporary plaintext snapshots are removed from the host, and the Windows receiver retains backups from the most recent 30 days.
 
-1. **Windows receiver.** Set up Tailscale on Windows 11 and the Dokku server, and verify they can reach one another over the private tailnet. Disable Tailscale key expiry for both machines; an expired key stops backups and blocks every deployment. Create a dedicated non-administrator Windows account for the backups, install and enable Windows OpenSSH Server, restrict inbound SSH to Tailscale, and configure key-only SSH access. Add the server's key to that account's `authorized_keys` as an ASCII line prefixed with `restrict,from="<server tailnet IP>"`, so it works only from the server and cannot open terminals or tunnels; Windows PowerShell's `>` writes UTF-16, which the SSH server cannot read. While signed in as this account, create `$env:USERPROFILE\travel-backups`, restrict its NTFS permissions, and put `scripts/verify-retain.ps1` there. Windows SSH logins must start in that account's profile directory for the relative path `travel-backups\verify-retain.ps1` to resolve. Install age on Windows and create a recipient/identity key pair with `age-keygen`. Store the **private identity only on Windows** in a protected separate directory and retain an offline recovery copy. Record its public `age1...` recipient for the server; do not copy the private key to Linux or GitHub.
+1. **Windows receiver.** Set up Tailscale on Windows 11 and the Dokku server, and verify they can reach one another over the private tailnet. Disable Tailscale key expiry for both machines; an expired key stops backups and blocks every deployment. Create a dedicated non-administrator Windows account for the backups, install and enable Windows OpenSSH Server, restrict inbound SSH to Tailscale, and configure key-only SSH access. Add the server's key to that account's `authorized_keys` as an ASCII line prefixed with `restrict,from="<server tailnet IP>"`, so it works only from the server and cannot open terminals or tunnels; Windows PowerShell's `>` writes UTF-16, which the SSH server cannot read. While signed in as this account, create `$env:USERPROFILE\travel-backups`, restrict its NTFS permissions, and put `scripts/verify-retain.ps1` there. Windows SSH logins must start in that account's profile directory for the relative path `travel-backups\verify-retain.ps1` to resolve. Install age on Windows and create a recipient/identity key pair with `age-keygen`. Store the **private identity only on Windows** in a protected separate directory, and on the offline copy that step 6 makes. Record its public `age1...` recipient for the server; do not copy the private key to Linux or GitHub.
 
-2. **Production host.** Install `age`, `openssh-client`, `openssl`, and `cron`; retain the existing working Dokku app and persistent mount. Join the host to the tailnet with `tailscale up --accept-dns=false --shields-up`, which leaves its DNS settings unchanged and refuses inbound tailnet connections; the host only connects out to Windows. Install `scripts/offhost-backup.sh` as `/usr/local/sbin/travel-offhost-backup` owned by root with mode `700`, and confirm its SHA-256 matches the repository copy. Create a dedicated server-to-Windows SSH private key and its Windows account authorized-key entry. Save that key in a root-only file. Create `/etc/travel-backup.env` owned by root with mode `600`, with exactly these variables:
+2. **Production host.** Install `age`, `openssh-client`, `openssl`, `curl`, and `cron`; retain the existing working Dokku app and persistent mount. Join the host to the tailnet with `tailscale up --accept-dns=false --shields-up`, which leaves its DNS settings unchanged and refuses inbound tailnet connections; the host only connects out to Windows. Install `scripts/offhost-backup.sh` as `/usr/local/sbin/travel-offhost-backup` owned by root with mode `700`, and confirm its SHA-256 matches the repository copy. Create a dedicated server-to-Windows SSH private key and its Windows account authorized-key entry. Save that key in a root-only file. Create `/etc/travel-backup.env` owned by root with mode `600`, with exactly these variables:
 
    ```sh
    TRAVEL_BACKUP_RECIPIENT=age1...your-public-recipient
@@ -175,13 +175,17 @@ The production database, including all gallery photos stored as SQLite BLOBs, is
 
    Pin the verified Windows SSH server host key in root-only `/etc/travel-backup-known-hosts`; do not depend on automatically accepting a newly presented host key. Validate the host key out of band, then test SSH and SCP to the Windows backup account. Confirm free disk space and that the Windows system remains online.
 
-3. **Daily scheduling.** Run a manual `sudo /usr/local/sbin/travel-offhost-backup` first, then install `/etc/cron.d/travel-backup` with this UTC schedule:
+3. **Daily scheduling.** Run a manual `sudo /usr/local/sbin/travel-offhost-backup` first. Then add a check named `travel-backup` in [Healthchecks.io](https://healthchecks.io/), with the cron schedule `0 3 * * *` in the `UTC` time zone and a grace time of 1 hour, and turn on an email integration for it that sends to the administrator. Install `/etc/cron.d/travel-backup`, owned by root with mode `600`, with this line, replacing `https://hc-ping.com/<uuid>` with the check's ping URL:
 
    ```cron
-   0 3 * * * root /usr/local/sbin/travel-offhost-backup >> /var/log/travel-backup.log 2>&1
+   0 3 * * * root { /usr/local/sbin/travel-offhost-backup; curl -fsS -m 10 --retry 5 -o /dev/null https://hc-ping.com/<uuid>/$?; } >> /var/log/travel-backup.log 2>&1
    ```
 
-   The script fails on a missing database, corrupt snapshot, failed encryption, transfer, checksum, or retention operation. Check `/var/log/travel-backup.log` and cron logs daily, and configure administrator notification from the host's normal monitoring system. The script never modifies the live database and removes its temporary host files on exit.
+   After each run, curl reports the backup's exit status to the check, which records 0 as a success and any other status as a failure. Healthchecks.io emails the administrator within minutes of a failure, and once the grace time has passed when no report arrives, as with cron, the host or its network down. Anyone with the ping URL can report to the check, so it stays in this root-only file on the host, never in the repository, tickets or logs. The deployment workflow's backups don't report to the check; a failed one fails its GitHub run instead.
+
+   The script fails on a missing database, corrupt snapshot, failed encryption, transfer, checksum, or retention operation, and `/var/log/travel-backup.log` says why, as it does when reporting to the check fails. The script never modifies the live database and removes its temporary host files on exit.
+
+   To test the alert, run the line's command, everything after `root`, in a root shell, once as is and once with the Windows PC off the tailnet. The check records a success, then a failure that emails the administrator.
 
 4. **Pre-deployment backup identity.** Create a dedicated `backup-runner` SSH account on the Dokku host, with no password. Restrict its passwordless sudo permission to exactly `/usr/local/sbin/travel-offhost-backup` with no arguments (`backup-runner ALL=(root) NOPASSWD: /usr/local/sbin/travel-offhost-backup ""` in `/etc/sudoers.d/travel-backup-runner`); do not grant broader administrative commands. Give it a new key, separate from the Dokku deployment key, in a root-owned `authorized_keys` entry prefixed with `restrict,command="sudo -n /usr/local/sbin/travel-offhost-backup"`, so the key can only start this backup. Add its SSH private key as the GitHub Actions secret `TRAVEL_BACKUP_HOST_SSH_KEY`, then delete the host's copy. Add the **verified, pinned** Dokku host SSH public key line, read from the host's own `/etc/ssh/ssh_host_ed25519_key.pub`, to `TRAVEL_BACKUP_KNOWN_HOSTS`. GitHub never reveals the `DOKKU_HOST` value that a host name in that line would have to match, so production uses the host pattern `*` (`* ssh-ed25519 AAAA…`); the runner still refuses any server that does not present that key. The Dokku deploy step trusts the same key ([Deployment safeguards](#deployment-safeguards-tra-98)). The deployment workflow uses the existing `DOKKU_HOST` secret and calls the same backup script before deploying. Missing secrets or any backup error stop deployment.
 
@@ -193,9 +197,58 @@ The production database, including all gallery photos stored as SQLite BLOBs, is
 
    Open the isolated file read-only with SQLite and verify `PRAGMA integrity_check` returns `ok`, `PRAGMA foreign_key_check` has no rows, and that expected trips, destinations, prices, and photo BLOB rows exist. Delete the isolated test file afterward. For a real restore, use the **stopped-app** restore procedure below; never copy it over an active SQLite database.
 
+6. **Offline copy of the backup key.** Every backup is unreadable without the Windows identity, so keep a copy of it offline, away from the Windows PC. Signed in to Windows as the backup account, copy the identity to a USB drive kept for nothing else, here `E:`:
+
+   ```powershell
+   Copy-Item "$env:USERPROFILE\.config\age\travel-identity.txt" "E:\travel-identity.txt"
+   ```
+
+   Check the copy on a computer other than the Windows PC, with age installed, using the drive's letter there. This must print exactly `TRAVEL_BACKUP_RECIPIENT` from the host's `/etc/travel-backup.env`:
+
+   ```powershell
+   age-keygen -y "E:\travel-identity.txt"
+   ```
+
+   Then decrypt a backup with it on that computer: take one encrypted backup from the receiver's `travel-backups` folder, decrypt it to an isolated test file as in step 5, and delete the test file:
+
+   ```powershell
+   age -d -i "E:\travel-identity.txt" -o "$env:TEMP\travel-restore-test.sqlite" "<backup-file>.sqlite.age"
+   ```
+
+   Store the drive away from the Windows PC, so one fire or theft can't take both, where only the administrator can reach it: whoever holds it can decrypt every backup. Never copy the identity to Linux, GitHub, or any computer but the Windows receiver.
+
 Before activating automatic deployment, test a successful transfer, checksum verification, deliberate Windows-disconnected failure (must block deployment), 30-day pruning, and a successful isolated restore. Deployment is not considered enabled until these tests pass. The host and the Windows receiver remain responsible for retaining the root-only configuration and Windows private decryption identity outside source control.
 
 **Production verification, November 9, 2026.** Production (Ubuntu 24.04, Dokku 0.38.27) sends backups over Tailscale to the Windows 11 receiver. Each of these runs produced an encrypted backup that Windows verified by SHA-256: a manual run, a run with cron's minimal environment and no terminal, the scheduled 03:00 UTC run, and the deployment workflow's exact `backup-runner` SSH call, made from the host to itself. Backup files begin with `age-encryption.org/v1`, the Windows identity's public key equals the configured recipient, and no unencrypted snapshot remained on the host. A dummy backup dated 31 days old was pruned and one dated 29 days old was kept. With the host taken off the tailnet, the backup command run as `backup-runner` through its sudo rule exited with status 255 once the connection timed out, which fails the workflow step before Dokku deploys. An isolated restore decrypted the newest backup on Windows into a temporary folder: `PRAGMA integrity_check` returned `ok`, `PRAGMA foreign_key_check` returned no rows, and the schema 18 copy held the expected 2 trips, 3 destinations, 4 travel legs, 6 ideas, 11 priced rows and 3 destination photos before the folder was deleted. The Windows age identity did not yet have its offline recovery copy; until it does, losing that computer's disk makes every backup unreadable.
+
+## Replacing a lost Windows receiver (TRA-108)
+
+If the Windows receiver or its disk is lost or broken, set up a new receiver with the identity's offline copy ([off-host backups](#travel-15-encrypted-off-host-backups-to-windows-11), step 6) instead of a new key pair. The host's `TRAVEL_BACKUP_RECIPIENT` then stays the same, and the one identity decrypts every backup, from before the loss and after. If it was stolen, whoever has it holds the identity, so the new receiver gets a new key pair and a new offline copy, and the host its new recipient. Until the new receiver works, every nightly backup fails and alerts, and every deployment stops at its backup.
+
+1. **Remove the lost computer.** In the Tailscale admin console, remove it from the tailnet, so its Tailscale key, which never expires, stops working.
+
+2. **Set up the new receiver** as in step 1 of the off-host backups, authorizing the host's existing SSH key (on the host, `sudo ssh-keygen -y -f /root/.ssh/travel-windows-backup` prints its public line). Instead of running `age-keygen`, copy the identity from the offline copy, signed in as the backup account, with the drive as `E:`:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\age"
+   Copy-Item "E:\travel-identity.txt" "$env:USERPROFILE\.config\age\travel-identity.txt"
+   age-keygen -y "$env:USERPROFILE\.config\age\travel-identity.txt"
+   ```
+
+   The last command must print the host's `TRAVEL_BACKUP_RECIPIENT`. Protect the directory as in step 1, and return the drive to where it is kept.
+
+   If the lost computer was stolen, make a new key pair instead of copying the identity. The second command prints its public `age1...` recipient for step 3:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\age"
+   age-keygen -o "$env:USERPROFILE\.config\age\travel-identity.txt"
+   ```
+
+3. **Point the host at it.** In `/etc/travel-backup.env`, set `TRAVEL_BACKUP_WINDOWS_USER` and `TRAVEL_BACKUP_TAILSCALE_IP` to the new receiver's. Leave `TRAVEL_BACKUP_RECIPIENT` as it is, unless the lost computer was stolen: then set it to the new recipient. Replace the lost computer's line in `/etc/travel-backup-known-hosts` with the new receiver's SSH host key, verified out of band as in step 2.
+
+4. **Verify.** Run `sudo /usr/local/sbin/travel-offhost-backup`, then decrypt its backup on the new receiver as in step 5. Unless the lost computer was stolen, older backups, such as any recovered from its disk, decrypt with the same command.
+
+5. **After a theft, replace the offline copy.** Make the new identity's offline copy on another USB drive, as in step 6. Keep the old offline copy only to decrypt backups made before the theft, naming it with `-i` in step 5's command.
 
 ## Restore
 

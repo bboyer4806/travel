@@ -149,3 +149,40 @@ test("nights spent traveling change no amount: the trip estimate, each stay's bu
   assert.deepEqual({ panel: panel(), budget: budget.calculateBudget(store.getSnapshot(), tripId), card: store.getHomeOverview().budgets[tripId], stays: stays() }, before,
     "no hotel night, daily amount, travel price or total changes, and each stay keeps its nights");
 });
+
+test("the trip estimate and each stay's budget show very large amounts exactly to the cent, and a total too large to stay exact as Not estimated (TRA-194)", (t) => {
+  const { store, tripId } = setup(t, tripInput({ name: "Forever", travelers: 2, entryVisaFeesAmount: "0" }));
+  // 900,001 nights at $99,999,999.99, the largest amount with cents Travel saves: each such subtotal is
+  // $90,000,099,990,999.99, just under Number.MAX_SAFE_INTEGER cents, which showed a cent short.
+  const nights = 900_001;
+  const amount = "99999999.99";
+  const free = { activitiesBudgetMode: "general", activitiesGeneralAmount: "0", shoppingAmount: "0", miscDailyAmount: "0" };
+  addDestination(store, tripId, { city: "Vienna", nights, hotelNightlyAmount: amount, foodBudgetMode: "daily", foodDailyAmount: amount, ...free });
+  addDestination(store, tripId, { city: "Salzburg", nights, hotelNightlyAmount: amount, foodBudgetMode: "daily", foodDailyAmount: "1", ...free });
+  for (const leg of store.getTripSnapshot(tripId).data.legs) {
+    store.applyMutation({ type: "leg.save", id: leg.id, method: "Flight", price: "900", miscAmount: "60", departure: "", arrival: "", url: "", notes: "" });
+  }
+  store.applyMutation({ type: "homeItem.save", ...newItem(), tripId, name: "Pet sitter", price: "350", notes: "" });
+
+  const page = tripPage(store, tripId);
+  const panel = estimate(page);
+  const part = (className) => panel.props.children.find((child) => child.props.className === className);
+  // Every amount is entered, so the estimate is complete, but its total and the hotels' are too large to stay exact.
+  assert.deepEqual(part("budget-total").props.children.map(text), ["Not estimated", "Estimated total"]);
+  assert.deepEqual(part("budget-breakdown").props.children.map((row) => row.props.children.map(text)), [
+    ["Travel", "$2,700"], ["Transit miscellaneous", "$180"], ["Entry / visa fees", "$0"], ["Hotels", "Not estimated"], ["Activities", "$0"],
+    ["Food", "$90,000,100,891,000.99"], ["Shopping", "$0"], ["At home", "$350"], ["Miscellaneous", "$0"],
+  ]);
+  assert.equal(text(part("budget-note")), "All required estimates are added.");
+  assert.ok(!within(part("budget-breakdown")).some((node) => node.type === "button"), "nothing is left to enter, so Not estimated opens no editor");
+
+  // Each stay's budget: every category, then the destination estimate, which is Vienna's hotel and food together.
+  const stays = page.flatMap(within).filter((node) => node.props.className === "destination-budget").map((stay) => {
+    const categories = within(stay).filter((node) => node.props.className === "budget-category").map((row) => [text(row.props.children[0]), text(row.props.children[1])]);
+    return [...categories, text(within(stay).find((node) => node.props.className === "destination-budget-total").props.children[1])];
+  });
+  assert.deepEqual(stays, [
+    [["Accommodation", "$90,000,099,990,999.99"], ["Activities", "$0"], ["Food", "$90,000,099,990,999.99"], ["Shopping", "$0"], ["Miscellaneous", "$0"], "Not estimated"],
+    [["Accommodation", "$90,000,099,990,999.99"], ["Activities", "$0"], ["Food", "$900,001"], ["Shopping", "$0"], ["Miscellaneous", "$0"], "$90,000,100,891,000.99"],
+  ]);
+});

@@ -1,3 +1,5 @@
+import type { TravelLeg } from "./types";
+
 /** The icon for each recognized kind of transportation. "route" stands for blank or unrecognized text. */
 export type TransportationIcon = "airplane" | "train" | "car" | "bus" | "boat" | "walking" | "bicycle" | "route";
 
@@ -42,4 +44,12 @@ export function transportationIcons(method: string): TransportationIcon[] {
  */
 export function isFlight(method: string): boolean {
   return transportationIcons(method).includes("airplane");
+}
+
+/**
+ * A flight's estimated miles required (TRA-186), as its card shows them, or null: none are entered, or the connection
+ * isn't a flight, whose saved miles don't count. Use miles pays these flights with their miles (TRA-187).
+ */
+export function flightMiles(leg: Pick<TravelLeg, "method" | "milesRequired">): number | null {
+  return isFlight(leg.method) ? leg.milesRequired : null;
 }

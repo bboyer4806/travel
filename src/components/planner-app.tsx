@@ -827,7 +827,7 @@ export default function PlannerApp({ initialData, initialBudgets, access = {}, d
                 <TypicalWeatherPanel weather={visit} stay={visitStop} disabled={busy} onEdit={() => open({ kind: "weather", item: visit })} onEditClimate={() => open({ kind: "climate", item: visit })} onClearClimate={() => confirmDelete({ type: "destination.climate", id: visit.id, climate: null }, "Clear monthly averages?", climateClearing(label))} />
                 {renderChurch(visit, visitStop)}
               </article>]; })}{renderStopInsertion(visits.length)}</div>}
-            {visits.length > 1 && <p className="helper">Use the arrows to change your route. Affected travel connections will need new details.</p>}
+            {visits.length > 1 && <p className="helper">To change your route, use Move up or Move down in a destination’s three-dot menu. Affected travel connections will need new details.</p>}
             {visits.length > 0 && <p className="helper">A destination’s ideas, research, photos, selections, and budget amounts are shared with every trip that visits it, and with Destinations. Each trip keeps its own nights, dates, stay notes, and travel connections.</p>}
           </section>
           {/* Use miles shows while a flight has miles, and changes only this page's estimate, saving nothing (TRA-187). */}

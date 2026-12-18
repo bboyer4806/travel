@@ -499,6 +499,23 @@ test("Move up and Move down save the trip's new order through stop.move, its con
   assert.equal(page.document.activeElement, page.button("Rome"));
 });
 
+test("the hint below two or more destinations names Move up and Move down in a destination's three-dot menu, not the arrows, and a trip's only destination has none (TRA-195)", (t) => {
+  const route = "To change your route, use Move up or Move down in a destination’s three-dot menu. Affected travel connections will need new details.";
+  const shared = "A destination’s ideas, research, photos, selections, and budget amounts are shared with every trip that visits it, and with Destinations. Each trip keeps its own nights, dates, stay notes, and travel connections.";
+  /** The notes below the trip's destination cards, in order. */
+  const notes = (page) => page.all().filter((node) => node.type === "p" && node.props.className === "helper").map(text);
+  const { store, tripId } = setup(t);
+  addDestination(store, tripId, { city: "Rome" });
+  addDestination(store, tripId, { city: "Florence" });
+  const two = tripPage(store, tripId);
+  assert.deepEqual(notes(two), [route, shared]);
+  const { store: one, tripId: lone } = setup(t);
+  addDestination(one, lone, { city: "Naples" });
+  const single = tripPage(one, lone);
+  assert.deepEqual(notes(single), [shared], "one destination has nothing to move past");
+  for (const page of [two, single]) assert.ok(page.all().every((node) => !text(node).includes("Use the arrows")), "the arrows are gone from the page");
+});
+
 test("a moved destination's card keeps its key, so the browser moves it, with its options button, rather than drawing it again (TRA-55)", (t) => {
   const { store, tripId, rome, florence, venice } = italy(t);
   const page = tripPage(store, tripId);

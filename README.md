@@ -206,7 +206,7 @@ Repeat the copies after every build. The standalone server doesn't read `.env.lo
 ## Travel 1.5 responsiveness and backups
 Trip and destination pages fetch only the relevant trip's or destination's data. Home-page budgets are computed on the server and reused while searching, and saves refresh the displayed page without returning the entire database to the browser. The unused Next.js image optimizer is disabled; existing photo routes and galleries are unchanged.
 
-Production deployments require a verified, encrypted off-host backup before replacing the running application, and the server also sends one to the Windows receiver daily at 03:00 UTC. The one-time administrator setup, its November 9, 2026 verification and the isolated restore rehearsal are described in [deployment](docs/DEPLOYMENT.md).
+Production deployments require a verified, encrypted off-host backup before replacing the running application, and the server also sends one to the Windows receiver daily at 03:00 UTC. A nightly backup that fails or doesn't run emails the administrator through a Healthchecks.io check, and an offline copy of the backup key keeps every backup readable if the receiver is lost (TRA-108). The one-time administrator setup, its November 9, 2026 verification, the isolated restore rehearsal and replacing a lost receiver are described in [deployment](docs/DEPLOYMENT.md).
 
 ## Travel 1.8 review fixes
 Save failures keep their specific validation message even when an API route opens the database first. Unexpected failures retain the generic save error.

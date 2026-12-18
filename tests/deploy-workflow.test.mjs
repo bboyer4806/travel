@@ -39,6 +39,9 @@ test("Dokku deploys only after a verified off-host backup", () => {
   const backup = steps.findIndex((step) => step.startsWith("name: Require verified off-host backup\n"));
   const deploy = steps.findIndex((step) => step.startsWith("name: Deploy to Dokku\n"));
   assert.ok(backup >= 0 && backup < deploy, "the backup runs before Dokku deploys");
+  // A step without if: runs only after every step before it succeeds, and a step an if: skips stops nothing.
+  assert.doesNotMatch(steps[backup], /^ {8}if:/m, "no condition skips the backup");
+  assert.doesNotMatch(steps[deploy], /^ {8}if:/m, "Dokku deploys only after every step before it succeeds");
   assert.doesNotMatch(steps[backup], /continue-on-error/, "a failed backup stops the job");
   // [\s\S] also finds || on a continuation line, as Deploy to Dokku continues its git:from-image command.
   assert.doesNotMatch(steps[backup], /\bssh -[\s\S]*\|\|/, "a failed backup stops the step");

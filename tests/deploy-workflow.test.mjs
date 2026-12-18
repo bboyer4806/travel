@@ -17,6 +17,11 @@ test("only main can build, publish or deploy a production image", () => {
   assert.match(workflow, /^ {2}group: deploy-\$\{\{ github\.ref \}\}$/m);
 });
 
+test("a production image is built, published and deployed only after the checks pass", () => {
+  assert.match(jobs.checks, /^ {4}uses: \.\/\.github\/workflows\/check\.yml$/m);
+  assert.match(jobs.deploy, /^ {4}needs: checks$/m);
+});
+
 test("every SSH connection trusts only the verified host key from secrets", () => {
   assert.doesNotMatch(workflow, /ssh-keyscan|StrictHostKeyChecking=(no|accept-new)|UserKnownHostsFile/);
   const connecting = steps.filter((step) => /\bssh -/.test(step));
@@ -28,6 +33,18 @@ test("every SSH connection trusts only the verified host key from secrets", () =
     assert.ok(step.includes(`printf '%s\\n' "$${variable}" > ~/.ssh/known_hosts`), "known_hosts holds only the pinned key");
     for (const command of step.match(/\bssh -.*/g)) assert.match(command, /^ssh -o BatchMode=yes -o StrictHostKeyChecking=yes /);
   }
+});
+
+test("Dokku deploys only after a verified off-host backup", () => {
+  const backup = steps.findIndex((step) => step.startsWith("name: Require verified off-host backup\n"));
+  const deploy = steps.findIndex((step) => step.startsWith("name: Deploy to Dokku\n"));
+  assert.ok(backup >= 0 && backup < deploy, "the backup runs before Dokku deploys");
+  // A step without if: runs only after every step before it succeeds, and a step an if: skips stops nothing.
+  assert.doesNotMatch(steps[backup], /^ {8}if:/m, "no condition skips the backup");
+  assert.doesNotMatch(steps[deploy], /^ {8}if:/m, "Dokku deploys only after every step before it succeeds");
+  assert.doesNotMatch(steps[backup], /continue-on-error/, "a failed backup stops the job");
+  // [\s\S] also finds || on a continuation line, as Deploy to Dokku continues its git:from-image command.
+  assert.doesNotMatch(steps[backup], /\bssh -[\s\S]*\|\|/, "a failed backup stops the step");
 });
 
 test("Dokku allows 20m request bodies before the image is deployed", () => {

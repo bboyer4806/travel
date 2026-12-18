@@ -283,6 +283,36 @@ test("an account a trip isn't shared with can neither read nor change any part o
   assert.deepEqual(readsAs(store, owner, own), everything(false), "Isolation works both ways");
 });
 
+test("a save naming a trip or destination the account can't open is refused as one naming a missing one is (TRA-190)", (t) => {
+  const { store, owner, outsider } = setup(t);
+  const trip = plannedTrip(store, owner);
+  const own = plannedTrip(store, outsider, "Outsider's trip");
+  const packingItem = store.applyMutation(outsider, { type: "packingItem.save", ...newItem(), tripId: own.tripId, name: "Socks", category: "clothing", quantity: 2 }).id;
+  // Saves of the outsider's own items, each naming the trip or destination it belongs to, and the refusal when it isn't the item's.
+  const saves = (tripId, destinationId) => [
+    [{ type: "homeItem.save", id: own.homeItem, tripId, name: "Moved", price: "", notes: "" }, "This home item belongs to a different trip."],
+    [{ type: "packingItem.save", id: packingItem, tripId, name: "Moved", category: "clothing", quantity: 1 }, "This packing item belongs to a different trip."],
+    [{ type: "destination.save", id: destinationId, stopId: own.lisbon, notes: "Moved" }, "This stop belongs to a different destination."],
+    [{ type: "church.save", id: own.church, destinationId, name: "Moved", address: "", denomination: "", url: "", massTimes: [] }, "This church belongs to a different destination."],
+    [{ type: "candidate.save", id: own.hotel, destinationId, category: "hotels", name: "Moved", price: "1", address: "", url: "", notes: "", included: true }, "This idea belongs to a different destination or list."],
+  ];
+  const refused = (tripId, destinationId, naming) => {
+    for (const [input, message] of saves(tripId, destinationId)) {
+      assert.throws(() => store.applyMutation(outsider, input), { name: "ValidationError", message }, `${input.type} naming ${naming}`);
+    }
+  };
+  // The other trip and its destination are refused as IDs nothing has are, so someone who kept their IDs can't tell
+  // whether they still exist.
+  refused(randomUUID(), randomUUID(), "IDs nothing has");
+  refused(trip.tripId, trip.lisbon, "the other trip and its destination");
+  store.applyMutation(owner, { type: "trip.delete", id: trip.tripId });
+  refused(trip.tripId, trip.lisbon, "the deleted trip and its destination");
+  store.applyMutation(owner, { type: "destination.delete", id: trip.lisbon });
+  refused(trip.tripId, trip.lisbon, "the deleted trip and destination");
+  // Naming the items' own trip and destination, the same saves change them.
+  for (const [input] of saves(own.tripId, own.lisbon)) assert.equal(store.applyMutation(outsider, input).id, input.id, input.type);
+});
+
 test("everyone with a trip sees and changes its tags, and a tag only on trips an account can't open stays hidden from it", (t) => {
   const { store, owner, editor, outsider } = setup(t);
   const trip = plannedTrip(store, owner);

@@ -603,7 +603,7 @@ test("the editor shows Estimated miles required only while Transportation names 
   assert.equal(field.input.defaultValue, "", "unknown miles start blank, not 0");
   const { name, type, min, max, step, inputMode, className, placeholder, required, disabled } = field.input;
   assert.deepEqual({ name, type, min, max, step, inputMode, className, placeholder, required, disabled }, { name: "milesRequired", type: "number", min: "0", max: Number.MAX_SAFE_INTEGER, step: "1", inputMode: "numeric", className: "no-spin-buttons", placeholder: "Not estimated", required: undefined, disabled: false }, "an optional whole number from 0, typed without increment and decrement arrows, as the price is");
-  assert.equal(field.hint, "Airline miles instead of the price: the total for the whole party for the full connection, including layovers. The trip estimate counts only the price. Leave blank if unknown.");
+  assert.equal(field.hint, "Airline miles instead of the price: the total for the whole party for the full connection, including layovers. The trip estimate counts the price, and leaves it out while Use miles is on. Leave blank if unknown.");
 });
 
 /** A card's miles for a connection, as its element's type, class and text, or null when it shows none. */

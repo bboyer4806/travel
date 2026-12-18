@@ -267,6 +267,10 @@ Repeat passing checks when subsequent changes affect their coverage or required 
   and the $100,000,000 limit for every amount, prices included, live in `src/lib/money.ts`.
   A flight's `milesRequired` (TRA-186), an editable field shown by `src/components/connection-flight.tsx`, is whole
   airline miles for the whole party, not an amount: null is unknown, and Travel never converts it or counts it in a budget.
+  A flight has miles only as its card shows them, by `flightMiles` in `src/lib/transportation-methods.ts`. Use miles
+  (TRA-187), a switch in Between the places that, like Sort by, saves nothing, is the `useMiles` of `calculateBudget`
+  and `unsetTripAmount`, which only the trip's page passes: `travelPrice` then counts each flight with miles as $0, and
+  every other caller counts prices.
 - Image upload types and size and gallery limits live in `src/lib/image-limits.ts`, as do the limits
   on the photos one AI proposal downloads and the sizes photos and their large versions are saved at. The photo
   editors, upload decoding, the store and the MCP tools use them, and messages state them from there.

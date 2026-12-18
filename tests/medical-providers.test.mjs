@@ -135,6 +135,13 @@ test("phone links call the number's digits, map links open Google Maps, and prov
   assert.deepEqual(listed.map((item) => item.name), ["A", "B", "C", "D"], "the saved list is unchanged");
 });
 
+test("phone links leave out a (0) written after a country code, and dial it in a number without one (TRA-192)", () => {
+  assert.equal(telephoneHref("+44 (0)20 7946 0958"), "tel:+442079460958");
+  assert.equal(telephoneHref("+41(0)44 668 18 00"), "tel:+41446681800", "with or without a space before it");
+  assert.equal(telephoneHref("(+44) (0)20 7946 0958"), "tel:+442079460958", "a country code in parentheses is international too");
+  assert.equal(telephoneHref("(0)20 7946 0958"), "tel:02079460958", "a number dialed within its country keeps its 0");
+});
+
 test("several providers save with their destination, each its own record, and reopening keeps them in every trip and on the destination's page (TRA-172)", (t) => {
   const path = fileDatabase(t);
   let store = createOwnedStore(path);

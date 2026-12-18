@@ -71,6 +71,8 @@ const images = [
   Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAfQtSZVrP+BiOh/AAA=', 'base64'),
   Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQwjaXpf+BiOh/AAA=', 'base64'),
 ];
+// A real 4-by-4 lossless WebP image, generated with sharp, for large versions (TRA-154).
+const largePhoto = Buffer.from('UklGRhwAAABXRUJQVlA4TA8AAAAvA8AAAAcQ0f/+ByKi/wEA', 'base64');
 assert.equal(db.prepare('PRAGMA user_version').get().user_version, Number(process.env.SCHEMA_VERSION));
 // TRAVEL_OWNER_EMAIL is authorized at startup, before anyone signs in.
 assert.deepEqual(db.prepare('SELECT email, googleSubject FROM accounts').all().map(row => ({...row})), [{ email: 'owner@example.test', googleSubject: null }]);
@@ -136,6 +138,10 @@ for (const church of churches) {
 for (const [position, data] of images.entries()) {
   db.prepare('INSERT INTO church_images(id,churchId,version,data,position,isMain) VALUES(?,?,?,?,?,?)')
     .run(`b3000000-0000-4000-8000-${String(position + 1).padStart(12, '0')}`, churches[0].id, position === 1 ? 'b4000000-0000-4000-8000-000000000001' : 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', data, position, position === 1 ? 1 : 0);
+}
+// The destination's, the hotel's and the church's main photos each have a large version, wider than the photo.
+for (const [table, id] of [['destination_images', 'a2000000-0000-4000-8000-000000000001'], ['candidate_images', '90000000-0000-4000-8000-000000000002'], ['church_images', 'b3000000-0000-4000-8000-000000000002']]) {
+  db.prepare(`UPDATE ${table} SET large = ?, photoWidth = 2, largeWidth = 4 WHERE id = ?`).run(largePhoto, id);
 }
 // Hiding must preserve both churches and the gallery after container replacement.
 db.prepare('UPDATE destinations SET churchEnabled = 0 WHERE id = ?').run(destinationId);
@@ -430,14 +436,20 @@ const tripMapRoute = "/api/trip-map/container-smoke";
 const destinationMapRoute = "/api/destination-map/22222222-2222-4222-8222-222222222222";
 // Where every destination the account can open is on the Destinations page's map (TRA-180), which tells an account only of its own.
 const destinationsMapRoute = "/api/destinations-map";
-// The seeded destination's, idea's and church's photos, with their thumbnails (TRA-89), which go only to accounts that can open them.
+// The seeded destination's, idea's and church's photos, with their thumbnails (TRA-89) and large versions (TRA-154), which
+// go only to accounts that can open them. Each large version is the same real 4-by-4 lossless WebP image.
+const largePhoto = Buffer.from("UklGRhwAAABXRUJQVlA4TA8AAAAvA8AAAAcQ0f/+ByKi/wEA", "base64");
+const largePhotoRoutes = ["/api/destination-images/22222222-2222-4222-8222-222222222222/a2000000-0000-4000-8000-000000000001/large?v=33333333-3333-4333-8333-333333333333",
+  "/api/candidate-images/66666666-6666-4666-8666-666666666666/90000000-0000-4000-8000-000000000002/large?v=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "/api/church-images/b1000000-0000-4000-8000-000000000001/b3000000-0000-4000-8000-000000000002/large?v=b4000000-0000-4000-8000-000000000001"];
 const photoRoutes = ["/api/destination-images/22222222-2222-4222-8222-222222222222?v=33333333-3333-4333-8333-333333333333",
   "/api/destination-images/22222222-2222-4222-8222-222222222222/a2000000-0000-4000-8000-000000000001?v=33333333-3333-4333-8333-333333333333",
   "/api/destination-images/22222222-2222-4222-8222-222222222222/a2000000-0000-4000-8000-000000000001/thumbnail?v=33333333-3333-4333-8333-333333333333",
   "/api/candidate-images/66666666-6666-4666-8666-666666666666/90000000-0000-4000-8000-000000000002?v=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   "/api/candidate-images/66666666-6666-4666-8666-666666666666/90000000-0000-4000-8000-000000000002/thumbnail?v=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   "/api/church-images/b1000000-0000-4000-8000-000000000001/b3000000-0000-4000-8000-000000000002?v=b4000000-0000-4000-8000-000000000001",
-  "/api/church-images/b1000000-0000-4000-8000-000000000001/b3000000-0000-4000-8000-000000000002/thumbnail?v=b4000000-0000-4000-8000-000000000001"];
+  "/api/church-images/b1000000-0000-4000-8000-000000000001/b3000000-0000-4000-8000-000000000002/thumbnail?v=b4000000-0000-4000-8000-000000000001",
+  ...largePhotoRoutes];
 const dataRoutes = [...photoRoutes, "/api/locations?q=Vienna", aiPhotoRoute, tripMapRoute, destinationMapRoute, destinationsMapRoute];
 async function assertRefused(label, headers) {
   for (const path of pages) {
@@ -566,6 +578,8 @@ try {
     assert.ok(!body.includes(">Share<") && !body.includes('aria-label="Delete trip"'), `The editor can't share or delete from ${path}`);
   }
   for (const path of photoRoutes) assert.equal((await get(path, editor)).status, 200, `The editor can load ${path}`);
+  // Each large version is served as saved, never as its photo.
+  for (const path of largePhotoRoutes) assert.deepEqual(Buffer.from(await (await get(path, editor)).arrayBuffer()), largePhoto, `The editor loads the saved large version from ${path}`);
   await assertHidden("outsider", outsider);
   // The editor a trip is shared with is no more able to manage AI assistants than an outsider.
   assert.ok((await (await get("/ai", editor)).text()).includes("This page has moved on."), "editor must not find AI assistants");

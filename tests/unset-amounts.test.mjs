@@ -149,6 +149,27 @@ test("an amount is lacking wherever the estimate counts one missing, and enterin
   ]);
 });
 
+test("with Use miles, Travel lacks no flight with miles, whose spending in transit is still unset (TRA-187)", (t) => {
+  const { store, tripId } = austria(t);
+  const legs = () => store.getTripSnapshot(tripId).data.legs;
+  /** What Travel and Transit miscellaneous lack first, with or without the option, each exactly when the estimate counts it. */
+  function gaps(useMiles) {
+    const snapshot = store.getTripSnapshot(tripId).data;
+    const travel = unsetTripAmount(snapshot, tripId, "travel", useMiles);
+    assert.equal(travel !== null, calculateBudget(snapshot, tripId, useMiles).travelMissingCount > 0);
+    return [what(snapshot, travel), what(snapshot, unsetTripAmount(snapshot, tripId, "transitMiscellaneous", useMiles))];
+  }
+  store.applyMutation(legSave(legs()[0], { method: "Flight", milesRequired: 60000 }));
+  assert.deepEqual(gaps(false), [["leg", "Boston to Vienna", "price"], ["leg", "Boston to Vienna", "miscAmount"]]);
+  assert.deepEqual(gaps(true), [["leg", "Vienna to Salzburg", "price"], ["leg", "Boston to Vienna", "miscAmount"]], "the next connection without a price");
+  // A connection that is no longer a flight keeps its miles, which no longer count.
+  store.applyMutation(legSave(legs()[0], { method: "Train" }));
+  assert.deepEqual(gaps(true)[0], ["leg", "Boston to Vienna", "price"]);
+  for (const leg of legs()) store.applyMutation(legSave(leg, { method: "Flight", milesRequired: 50000 }));
+  assert.deepEqual(gaps(true), [null, ["leg", "Boston to Vienna", "miscAmount"]], "with every connection a flight with miles, Travel lacks nothing");
+  assert.deepEqual(gaps(false)[0], ["leg", "Boston to Vienna", "price"], "and without the option, every price is still missing");
+});
+
 // The trip's page, as `/trips/<trip ID>` renders it for its owner.
 const compile = (file) => ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },

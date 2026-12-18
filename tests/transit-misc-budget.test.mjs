@@ -253,3 +253,37 @@ test("a flight's miles change neither its price nor the trip's estimate, and nev
   assert.deepEqual(budget(), unpriced);
   assert.deepEqual([unpriced.travelCents, unpriced.travelMissingCount, unpriced.complete], [80000, 1, false]);
 });
+
+test("with Use miles, each flight with miles leaves its price out of Travel, the total and what is missing, and its spending in transit still counts (TRA-187)", (t) => {
+  const { store, tripId } = setup(t);
+  const amounts = { nights: 2, hotelNightlyAmount: "100", miscDailyAmount: "10" };
+  addDestination(store, tripId, { city: "London", ...amounts });
+  addDestination(store, tripId, { city: "Paris", ...amounts });
+  const [outbound, between, home] = legsOf(store, tripId).map((leg) => leg.id);
+  const budget = (useMiles) => calculateBudget(store.getSnapshot(), tripId, useMiles);
+  // A priced flight with miles, a priced train, and a flight with miles but no price.
+  store.applyMutation(legSave(outbound, { price: "1250", miscAmount: "45.25", milesRequired: 85000 }));
+  store.applyMutation(legSave(between, { method: "Train", price: "120" }));
+  store.applyMutation(legSave(home, { price: "", miscAmount: "30", milesRequired: 60000 }));
+  const prices = calculateBudget(store.getSnapshot(), tripId);
+  assert.deepEqual(budget(false), prices, "without the option, prices count as they always have");
+  assert.deepEqual([prices.travelCents, prices.travelMissingCount, prices.missingCount, prices.complete, prices.transitMiscCents], [137000, 1, 1, false, 7525]);
+
+  // Paid with miles, a flight costs nothing in cash, whether or not it has a price, and is no longer a missing estimate.
+  assert.deepEqual(budget(true), {
+    ...prices, travelCents: 12000, totalsByCurrency: { USD: prices.totalsByCurrency.USD - 125000 },
+    travelMissingCount: 0, missingCount: 0, knownCount: prices.knownCount + 1, complete: true,
+  }, "only the flights' prices leave, and their spending in transit, the train and every stay still count");
+  assert.deepEqual(store.getHomeOverview().budgets[tripId], prices, "All trips always counts prices");
+  assert.deepEqual(store.aiTrip(tripId).budget, prices, "as do ChatGPT and Claude");
+
+  // Miles kept on a connection that is no longer a flight don't count, as its card doesn't show them, so its price does.
+  store.applyMutation(legSave(outbound, { method: "Rental car", price: "1250", miscAmount: "45.25" }));
+  assert.equal(store.getSnapshot().legs.find((leg) => leg.id === outbound).milesRequired, 85000, "the miles stay saved");
+  assert.deepEqual([budget(true).travelCents, budget(true).travelMissingCount, budget(true).complete], [137000, 0, true]);
+  // A flight's 0 miles are miles, as its card shows them, and with every connection a flight with miles, Travel is $0.
+  store.applyMutation(legSave(outbound, { price: "1250", miscAmount: "45.25" }));
+  store.applyMutation(legSave(between, { price: "120", milesRequired: 0 }));
+  assert.deepEqual([budget(true).travelCents, budget(true).travelMissingCount, budget(true).transitMiscCents, budget(true).complete], [0, 0, 7525, true]);
+  assert.deepEqual([budget(false).travelCents, budget(false).travelMissingCount], [137000, 1], "and prices still count without the option");
+});

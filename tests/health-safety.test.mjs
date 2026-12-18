@@ -69,6 +69,24 @@ test("phone numbers use digits and the separators phone numbers are written with
   }
 });
 
+test("phone numbers pasted with no-break spaces or non-breaking hyphens save with ordinary spaces and hyphens, and other characters are still refused (TRA-193)", () => {
+  const provider = (phone) => ({ id: randomUUID(), name: "Lisbon International Clinic", phone, englishConsultations: "unconfirmed", visitingAmericans: "unconfirmed", shortNotice: "unconfirmed" });
+  /** A record with `phone` as its local emergency number, an emergency contact's and a medical provider's phone number. */
+  const everywhere = (phone) => record({ emergencyNumber: { phone, sourceUrl: "https://example.gov/emergency", verifiedDate: "2026-12-12" }, emergencyContacts: [contact({ phone })], medicalProviders: [provider(phone)] });
+  for (const [pasted, saved] of [
+    ["+351\u00A021\u00A0727\u00A03300", "+351 21 727 3300"], // no-break spaces, U+00A0
+    ["+33\u202F1\u202F43\u202F12\u202F22\u202F22", "+33 1 43 12 22 22"], // narrow no-break spaces, U+202F
+    ["1\u2011888\u2011407\u20114747", "1-888-407-4747"], // non-breaking hyphens, U+2011
+  ]) {
+    const { emergencyNumber, emergencyContacts, medicalProviders } = normalizeHealthSafety(everywhere(pasted));
+    assert.deepEqual([emergencyNumber.phone, emergencyContacts[0].phone, medicalProviders[0].phone], [saved, saved, saved], JSON.stringify(pasted));
+  }
+  // A hyphen (U+2010), an en dash (U+2013) and a figure space (U+2007) are refused as before.
+  for (const phone of ["1\u2010888\u2010407\u20104747", "1\u2013888\u2013407\u20134747", "+351\u200721\u2007727\u20073300"]) {
+    assert.throws(() => normalizeHealthSafety(record({ emergencyContacts: [contact({ phone })] })), { message: "Enter each phone number using only digits, spaces, plus signs, parentheses, hyphens, and periods." }, JSON.stringify(phone));
+  }
+});
+
 test("emergency contacts are a bounded list with unique identifiers", () => {
   for (const emergencyContacts of [null, "112", {}, [null], [[]], ["112"], [contact({ id: "wrong" })], [contact({ id: 7 })]]) assert.throws(() => normalizeHealthSafety(record({ emergencyContacts })));
   const person = contact();

@@ -150,8 +150,12 @@ function normalizeContacts(value: unknown): EmergencyContact[] {
   });
 }
 
-/** A phone number as typed: digits, and the separators phone numbers are written with. */
-function checkPhone(phone: string): string {
+/**
+ * A phone number as typed: digits, and the separators phone numbers are written with. No-break spaces and narrow no-break
+ * spaces, which pasted numbers can carry, are saved as ordinary spaces, and non-breaking hyphens as hyphens (TRA-193).
+ */
+function checkPhone(typed: string): string {
+  const phone = typed.replace(/[\u00A0\u202F]/g, " ").replace(/\u2011/g, "-");
   if (!/^[0-9+() .-]+$/.test(phone) || !/[0-9]/.test(phone)) throw new Error("Enter each phone number using only digits, spaces, plus signs, parentheses, hyphens, and periods.");
   return phone;
 }

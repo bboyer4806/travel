@@ -263,8 +263,10 @@ Repeat passing checks when subsequent changes affect their coverage or required 
   USD currency fields for storage compatibility; never convert or relabel unexpected non-USD data.
   `0` is known; `null` is not estimated, except optional at-home, shopping, transit miscellaneous and trips' entry and
   visa fee (TRA-159) amounts, where it is not set and adds no cost.
-  Budget math lives in `src/lib/budget.ts`. Parsing, validation messages, formatting, input values
-  and the $100,000,000 limit for every amount, prices included, live in `src/lib/money.ts`.
+  Budget math lives in `src/lib/budget.ts`, which adds amounts only with `addExact`: a sum past
+  `Number.MAX_SAFE_INTEGER` cents is null, not estimated, never inexact (TRA-194). Parsing, validation messages, formatting,
+  input values and the $100,000,000 limit for every amount, prices included, live in `src/lib/money.ts`; `formatCurrency`
+  shows whole cents up to `Number.MAX_SAFE_INTEGER` exactly and refuses any other number.
   A flight's `milesRequired` (TRA-186), an editable field shown by `src/components/connection-flight.tsx`, is whole
   airline miles for the whole party, not an amount: null is unknown, and Travel never converts it or counts it in a budget.
   A flight has miles only as its card shows them, by `flightMiles` in `src/lib/transportation-methods.ts`. Use miles

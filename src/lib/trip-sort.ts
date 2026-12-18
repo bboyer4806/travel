@@ -72,7 +72,8 @@ function estimateOf(trip: Trip, details: TripDetails): Budget {
 
 /**
  * A trip's estimated total in USD cents, as its card shows it, a partial estimate's included, or null without one to
- * compare: no amount estimated yet, or any amount in another currency, which Travel never converts.
+ * compare: no amount estimated yet, a total too large to stay exact (TRA-194), or any amount in another currency, which
+ * Travel never converts.
  */
 function estimatedCost(trip: Trip, details: TripDetails): number | null {
   const totals = estimateOf(trip, details).totalsByCurrency;

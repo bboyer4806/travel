@@ -25,7 +25,8 @@ export interface AccommodationBudget {
   currency: string | null;
 }
 export interface DestinationBudget {
-  totalsByCurrency: Record<string, number>;
+  /** Each currency's total, or null when it is too large to stay exact (TRA-194). */
+  totalsByCurrency: Record<string, number | null>;
   knownCount: number;
   missingCount: number;
   complete: boolean;
@@ -120,11 +121,26 @@ function destinationCosts(snapshot: Snapshot, destination: DestinationVisit): Co
   return costs;
 }
 
+/**
+ * A sum with an amount added. A sum past `Number.MAX_SAFE_INTEGER` cents is too large to stay exact, so it is null, not
+ * estimated, and stays null as amounts are added: Travel never shows an inexact total (TRA-194).
+ */
+function addExact(sum: number | null, amount: number): number | null {
+  if (sum === null) return null;
+  const total = sum + amount;
+  return Number.isSafeInteger(total) ? total : null;
+}
+
+/** Adds an amount to its currency's sum, from zero, as `addExact` does. */
+function addToCurrency(sums: Record<string, number | null>, currency: string, amount: number) {
+  sums[currency] = addExact(sums[currency] === undefined ? 0 : sums[currency], amount);
+}
+
 function addCost(budget: DestinationBudget, cost: Cost) {
   if (cost.amount === null || cost.currency === null) {
     budget.missingCount += 1;
   } else {
-    budget.totalsByCurrency[cost.currency] = (budget.totalsByCurrency[cost.currency] ?? 0) + cost.amount;
+    addToCurrency(budget.totalsByCurrency, cost.currency, cost.amount);
     budget.knownCount += 1;
   }
 }
@@ -200,31 +216,34 @@ export function calculateBudget(snapshot: Snapshot, tripId: string, useMiles = f
     addCost(budget, cost);
     if (cost.category === "miscellaneous") {
       if (cost.amount === null || cost.currency === null) budget.miscMissingCount += 1;
-      else budget.miscellaneousByCurrency[cost.currency] = (budget.miscellaneousByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.miscellaneousByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "shopping") {
-      if (cost.amount !== null && cost.currency !== null) budget.shoppingByCurrency[cost.currency] = (budget.shoppingByCurrency[cost.currency] ?? 0) + cost.amount;
+      if (cost.amount !== null && cost.currency !== null) addToCurrency(budget.shoppingByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "home") {
-      if (cost.amount !== null) budget.homeCents += cost.amount;
+      if (cost.amount !== null) budget.homeCents = addExact(budget.homeCents, cost.amount);
     } else if (cost.category === "travel") {
       if (cost.amount === null || cost.currency === null) budget.travelMissingCount += 1;
-      else budget.travelCents += cost.amount;
+      else budget.travelCents = addExact(budget.travelCents, cost.amount);
     } else if (cost.category === "transitMiscellaneous") {
-      if (cost.amount !== null) budget.transitMiscCents = (budget.transitMiscCents ?? 0) + cost.amount;
+      if (cost.amount !== null) budget.transitMiscCents = addExact(budget.transitMiscCents, cost.amount);
     } else if (cost.category === "entryVisaFees") {
       budget.entryVisaFeesCents = cost.amount;
     } else if (cost.category === "food") {
       if (cost.amount === null || cost.currency === null) budget.foodMissingCount += 1;
-      else budget.foodByCurrency[cost.currency] = (budget.foodByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.foodByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "activities") {
       if (cost.amount === null || cost.currency === null) budget.activitiesMissingCount += 1;
-      else budget.activitiesByCurrency[cost.currency] = (budget.activitiesByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.activitiesByCurrency, cost.currency, cost.amount);
     } else if (cost.category === "hotels") {
       if (cost.amount === null || cost.currency === null) budget.hotelMissingCount += 1;
-      else budget.hotelsByCurrency[cost.currency] = (budget.hotelsByCurrency[cost.currency] ?? 0) + cost.amount;
+      else addToCurrency(budget.hotelsByCurrency, cost.currency, cost.amount);
     }
   }
 
-  for (const leg of routeLegs(snapshot, tripId, visits)) {
+  const legs = routeLegs(snapshot, tripId, visits);
+  // Spending in transit is not set until a connection has some, and then starts from zero (TRA-26).
+  if (legs.some((leg) => leg?.miscCents != null)) budget.transitMiscCents = 0;
+  for (const leg of legs) {
     add({ amount: leg ? travelPrice(leg, useMiles) : null, currency: "USD", category: "travel" });
     // Miscellaneous spending on the way is optional: blank adds no cost and is not a missing estimate (TRA-26).
     if (leg?.miscCents != null) add({ amount: leg.miscCents, currency: "USD", category: "transitMiscellaneous" });

@@ -42,7 +42,8 @@ After building, CI runs `node scripts/review-errors-smoke.mjs` against disposabl
 fixture sessions to check production HTTP errors, recovery, cross-bundle save validation,
 connecting Claude through OAuth, MCP and the owner's Server Actions, proposing, showing,
 approving and rejecting photo changes, proposing, showing and approving trips' headline images (TRA-174), serving trips' headline images and their large versions only to accounts that can open them,
-Add image by URL's refusals, and previewing a HEIC photo for a photo editor, with the preview's refusals (TRA-179).
+Add image by URL's refusals, previewing a HEIC photo for a photo editor, with the preview's refusals (TRA-179), and
+that pages, route handlers and error pages forbid framing (TRA-191).
 Fix regressions caused by your change; report unrelated baseline failures and blocked checks.
 Repeat passing checks when subsequent changes affect their coverage or required gates demand it.
 
@@ -57,6 +58,9 @@ Repeat passing checks when subsequent changes affect their coverage or required 
   `/api/health` are public, with what ChatGPT and Claude need to connect: OAuth metadata under
   `/.well-known` and `/api/oauth/register` and `/api/oauth/token`. `/api/mcp` takes only an AI
   connection's access token. Only the Google callback route may start a session, never an action.
+- No site may show Travel in a frame (TRA-191): `headers()` in `next.config.ts` sends
+  `Content-Security-Policy: frame-ancestors 'none'` with every response, since the SameSite=Lax session cookie
+  reaches frames on sibling boyersoftware.com sites. So Travel can't frame its own pages either.
 - Authorized accounts and sessions are the store's `accounts` and `sessions` tables: emails, each
   bound to Google's stable subject at first sign-in, and hashed session tokens.
 - Each trip has one owner (`trips.ownerId`) and is shared through `trip_shares` (TRA-104). The

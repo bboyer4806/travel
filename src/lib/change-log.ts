@@ -2,6 +2,18 @@ export interface Release { version: string; date: string; changes: readonly stri
 
 // Add only verified, deployed changes and their actual release dates at release close.
 export const releases: readonly Release[] = [{
+  version: "1.18",
+  date: "2026-12-20",
+  changes: [
+    "See what a trip would cost with your flights paid in miles: Use miles, a switch in the heading of Between the places, shows whenever any of the trip's flights has miles. Turn it on and the trip estimate leaves out the price of each flight with miles, so such a flight without a price no longer needs an estimate, and with every connection a flight with miles, Travel shows $0. Transit miscellaneous still counts spending on the way. The switch is off each time the trip's page opens, saves nothing, and changes no one else's page. Connection cards still show their price and miles, and All trips always counts prices.",
+    "See dates the same way everywhere: the dates a proposal from ChatGPT or Claude changes, such as a trip's Start date or a stay's Arrival and Departure, now show with their weekdays on its page, such as Sat, Jun 5, 2027, as they do on the trip's page. A trip's stay in a destination's In your trips says when its dates can't be worked out yet, such as 2 nights · Dates not yet calculable.",
+    "If your browser closes Send feedback while it's sending, as Chrome can after repeated Escapes and Android's back button can, opening it again now shows how the send went: that your feedback was sent, or the error with your message kept to try again. Opened again before the send finishes, it shows Sending… until it does.",
+    "Call international numbers written with a (0) after the country code: the local emergency number's Call button and a medical provider's phone link now leave out the (0), as international calls do, so +44 (0)20 7946 0958 calls +44 20 7946 0958. The number still shows as you typed it.",
+    "Paste phone numbers into Health and safety as they come from web pages, documents, and PDFs: a no-break space or narrow no-break space now saves as an ordinary space, and a non-breaking hyphen as a hyphen, instead of the whole save being refused.",
+    "On phones, a trip's page no longer shows the + above, between, and below its destination cards, so the list is less cluttered and the cards sit closer together. To put a destination between others on a phone, add it with Add destination, then move it into place with Move up or Move down in its card's three-dot menu. Tablets and phones turned sideways still show the +.",
+    "The note below a trip's destination cards now says to change the route with Move up or Move down in a destination's three-dot menu, instead of pointing to arrows the cards no longer have.",
+  ],
+}, {
   version: "1.17",
   date: "2026-11-28",
   changes: [
